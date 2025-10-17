@@ -1,0 +1,44 @@
+## Architecture Overview
+
+The project is organised as a layered monorepo under `src/app/` so that domain logic stays independent from delivery mechanisms (CLI today, web or background workers later).
+
+### Layer map
+
+| Layer        | Location        | Responsibility                                                     | Depends on                          |
+| ------------ | --------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| Domain       | `domain/`       | Dataclasses / value objects (`AccountRecord`, etc.).               | none                                |
+| Repositories | `repositories/` | Persistence adapters (SQLite for accounts).                        | Domain                              |
+| Platforms    | `platforms/`    | Integrations with external services (Telegram via Telethon).       | Domain, Services (prompt interface) |
+| Services     | `services/`     | Application use-cases (`AccountService`) orchestrating components. | Domain, Repositories, Platforms     |
+| CLI          | `cli/`          | User-facing interface (Typer commands, prompt implementation).     | Services, Platforms                 |
+
+`settings.py` exposes shared constants (database and session paths). `main.py` is a thin entry point that prepends `src/` to `sys.path` and hands off to the CLI.
+
+### Execution flow (`account add`)
+
+1. CLI command gathers parameters, falling back to interactive prompts via `TyperPrompt`.
+2. `AccountService.add_account` resolves the session file path and asks the platform service to authorise.
+3. `TelegramPlatformService.authorize` performs Telethon login, using the `PromptSession` interface for codes/passwords, and returns profile metadata.
+4. `AccountService` assembles an `AccountCreate` payload and persists it through the repository.
+5. CLI prints a summary; the Telethon session file lands in `sessions/<platform>/<name>.session`.
+
+### Execution flow (`message send`)
+
+1. CLI command collects the account slug, target peer, and message text (inline, from file, or via prompt).
+2. `AccountService.send_text_message` loads the stored account, builds credentials/session path, and invokes the platform adapter.
+3. `TelegramPlatformService.send_text` reuses the shared Telethon client context, ensures the session is authorised, and sends the message to the peer.
+
+### Storage
+
+- SQLite database lives at `data/app.db`; schema creation runs automatically when the repository initialises.
+- Session files are placed inside `sessions/` (ignored by version control).
+
+### Extension points
+
+- **Platforms**: implement `PlatformInterface`, register a concrete service (e.g., `TelegramPlatformService`) in `platforms/registry.py`, and the CLI instantly supports the new provider.
+- **Data domains**: add domain models + repository tables for groups, statistics, etc.; reuse services to orchestrate them.
+- **Interfaces**: build additional entry points (REST API, scheduler) that reuse `AccountService` and supply their own `PromptSession` implementation (maybe non-interactive).
+
+### Rationale
+
+The structure isolates third-party concerns (Telethon) behind a platform abstraction, keeps persistence and sessions in predictable places, and allows scaling to multiple interfaces without rewriting domain code.
