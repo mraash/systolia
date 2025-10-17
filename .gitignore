@@ -1,0 +1,36 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.env/
+.venv/
+env/
+venv/
+ENV/
+env.bak/
+.python-version
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Project data
+data/
+sessions/
+
+# SQLite databases created during development
+*.db
+
+# Telethon session backups
+*.session-journal
+
+# Local overrides
+.DS_Store
+Thumbs.db
+
+# IDE / editor files
+.idea/
+.vscode/
