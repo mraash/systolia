@@ -28,15 +28,21 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 2. `AccountService.send_text_message` loads the stored account, builds credentials/session path, and invokes the platform adapter.
 3. `TelegramPlatformService.send_text` reuses the shared Telethon client context, ensures the session is authorised, and sends the message to the peer.
 
+### Execution flow (`group add`)
+
+1. CLI command (or prompt) captures a slug, title, link, and optional description.
+2. `GroupService.add_group` validates input and persists it through `GroupRepository` (same SQLite database).
+3. Listing/removal commands reuse the service to query/delete entries, outputting a tabular view in the CLI.
+
 ### Storage
 
-- SQLite database lives at `data/app.db`; schema creation runs automatically when the repository initialises.
+- SQLite database lives at `data/app.db`; schema creation runs automatically when the repositories initialise.
 - Session files are placed inside `sessions/` (ignored by version control).
 
 ### Extension points
 
 - **Platforms**: implement `PlatformInterface`, register a concrete service (e.g., `TelegramPlatformService`) in `platforms/registry.py`, and the CLI instantly supports the new provider.
-- **Data domains**: add domain models + repository tables for groups, statistics, etc.; reuse services to orchestrate them.
+- **Data domains**: add domain models + repository tables for statistics, campaigns, etc.; reuse services to orchestrate them.
 - **Interfaces**: build additional entry points (REST API, scheduler) that reuse `AccountService` and supply their own `PromptSession` implementation (maybe non-interactive).
 
 ### Rationale

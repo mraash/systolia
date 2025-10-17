@@ -9,16 +9,20 @@ import typer
 from app.cli.prompt import TyperPrompt
 from app.platforms import create_default_registry
 from app.repositories.accounts import AccountRepository
+from app.repositories.groups import GroupRepository
 from app.services.accounts import AccountService
+from app.services.groups import GroupService
 from app.settings import DB_PATH, SESSION_DIR
 
 app = typer.Typer(help="Telegram outreach toolkit")
 account_app = typer.Typer(help="Manage messaging accounts")
 message_app = typer.Typer(help="Send messages to peers")
+group_app = typer.Typer(help="Manage registry of public groups")
 app.add_typer(account_app, name="account")
 app.add_typer(message_app, name="message")
+app.add_typer(group_app, name="group")
 
-NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+SLUG_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 def _build_manager(prompt: TyperPrompt) -> AccountService:
@@ -27,12 +31,33 @@ def _build_manager(prompt: TyperPrompt) -> AccountService:
     return AccountService(repository, registry, prompt, SESSION_DIR)
 
 
-def _validate_account_name(value: str) -> str:
-    if not NAME_PATTERN.fullmatch(value):
+def _build_group_service() -> GroupService:
+    repository = GroupRepository(DB_PATH)
+    return GroupService(repository)
+
+
+def _validate_slug(value: str, *, label: str) -> str:
+    if not SLUG_PATTERN.fullmatch(value):
         raise typer.BadParameter(
-            "Account name must start with a letter and contain only letters, digits, '-' or '_' characters."
+            f"{label} must start with a letter and contain only letters, digits, '-' or '_' characters."
         )
     return value
+
+
+def _link_from_group(link: str) -> str:
+    candidate = link.strip()
+    if not candidate:
+        raise typer.BadParameter("Group link cannot be empty.")
+    for prefix in ("https://", "http://"):
+        if candidate.startswith(prefix):
+            candidate = candidate[len(prefix):]
+            break
+    if candidate.startswith("t.me/"):
+        candidate = candidate[5:]
+    candidate = candidate.lstrip("@").split("?")[0].strip("/")
+    if not candidate:
+        raise typer.BadParameter("Group link must point to a public @handle (e.g., https://t.me/example).")
+    return f"@{candidate}"
 
 
 @account_app.command("add")
@@ -54,7 +79,7 @@ def account_add(
 
     if not name:
         name = prompt.ask("Account name", allow_empty=False)
-    name = _validate_account_name(name.strip())
+    name = _validate_slug(name.strip(), label="Account name")
 
     platform_key = platform.strip().lower()
     supported = manager.supported_platforms()
@@ -146,7 +171,7 @@ def account_remove(
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
 
-    clean_name = _validate_account_name(name.strip())
+    clean_name = _validate_slug(name.strip(), label="Account name")
     record = manager.remove_account(clean_name)
     if not record:
         typer.echo(f"Account '{name}' not found.")
@@ -168,7 +193,8 @@ def account_remove(
 @message_app.command("send")
 def message_send(
     account: str = typer.Option(..., "--account", "-a", help="Account name (slug) used during account add."),
-    peer: str = typer.Option(..., "--peer", "-p", help="Username, @handle, or chat ID."),
+    peer: Optional[str] = typer.Option(None, "--peer", "-p", help="Username, @handle, or chat ID."),
+    group: Optional[str] = typer.Option(None, "--group", "-g", help="Group slug stored in the registry."),
     message: Optional[str] = typer.Option(None, "--message", "-m", help="Text to send."),
     message_file: Optional[Path] = typer.Option(
         None,
@@ -179,7 +205,24 @@ def message_send(
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
 
-    account_name = _validate_account_name(account.strip())
+    account_name = _validate_slug(account.strip(), label="Account name")
+
+    if bool(peer) == bool(group):
+        raise typer.BadParameter("Provide either --peer or --group (exactly one).")
+
+    if group:
+        group_slug = _validate_slug(group.strip(), label="Group slug")
+        group_service = _build_group_service()
+        record = group_service.get_group(group_slug)
+        if not record:
+            typer.echo(f"Group '{group_slug}' not found.")
+            raise typer.Exit(code=1)
+        peer_value = _link_from_group(record.link)
+    else:
+        peer_value = peer.strip() if peer else ""
+        if not peer_value:
+            raise typer.BadParameter("Peer value is required when --peer is used.")
+
     payload = message
     if message_file:
         payload = message_file.read_text(encoding="utf-8").strip()
@@ -187,12 +230,103 @@ def message_send(
         payload = prompt.ask("Message text", allow_empty=False)
 
     try:
-        manager.send_text_message(account_name, peer.strip(), payload)
+        manager.send_text_message(account_name, peer_value, payload)
     except ValueError as exc:
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
 
     typer.echo("Message sent.")
+
+
+@group_app.command("add")
+def group_add(
+    slug: Optional[str] = typer.Option(None, "--slug", "-s", help="Unique slug for the group."),
+    title: Optional[str] = typer.Option(None, "--title", "-t", help="Display title for the group."),
+    link: Optional[str] = typer.Option(None, "--link", "-l", help="Public link (https://t.me/...)."),
+    description: Optional[str] = typer.Option(None, "--description", "-d", help="Optional notes about the group."),
+) -> None:
+    prompt = TyperPrompt()
+    service = _build_group_service()
+
+    if not slug:
+        slug = prompt.ask("Group slug", allow_empty=False)
+    clean_slug = _validate_slug(slug.strip(), label="Group slug")
+
+    group_title = title.strip() if title else prompt.ask("Group title", allow_empty=False).strip()
+    group_link = link.strip() if link else prompt.ask("Group link (https://t.me/...)",
+                                                      allow_empty=False).strip()
+    if not group_link.startswith("http"):
+        raise typer.BadParameter("Group link must be a valid URL, e.g., https://t.me/example")
+
+    try:
+        record = service.add_group(
+            slug=clean_slug,
+            title=group_title,
+            link=group_link,
+            description=description.strip() if description else None,
+        )
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"Stored group '{record.slug}' with link {record.link}.")
+
+
+@group_app.command("list")
+def group_list() -> None:
+    service = _build_group_service()
+    records = service.list_groups()
+    if not records:
+        typer.echo("No groups stored yet.")
+        raise typer.Exit(code=0)
+
+    headers = ("Slug", "Title", "Link", "Added", "Description")
+    rows = [
+        (
+            record.slug,
+            record.title,
+            record.link,
+            record.added_at.strftime("%Y-%m-%d %H:%M"),
+            record.description or "-",
+        )
+        for record in records
+    ]
+
+    widths = [len(header) for header in headers]
+    for row in rows:
+        for idx, cell in enumerate(row):
+            widths[idx] = max(widths[idx], len(str(cell)))
+
+    def format_row(values: tuple[str, ...]) -> str:
+        cells = [f"{str(value):<{widths[idx]}}" for idx, value in enumerate(values)]
+        return f"| {' | '.join(cells)} |"
+
+    def border() -> str:
+        segments = ["-" * (width + 2) for width in widths]
+        return f"+{'+'.join(segments)}+"
+
+    boundary = border()
+    typer.echo(boundary)
+    typer.echo(format_row(headers))
+    typer.echo(boundary)
+    for row in rows:
+        typer.echo(format_row(row))
+    typer.echo(boundary)
+
+
+@group_app.command("remove")
+def group_remove(
+    slug: str = typer.Argument(..., help="Group slug to delete."),
+) -> None:
+    service = _build_group_service()
+    clean_slug = _validate_slug(slug.strip(), label="Group slug")
+    record = service.remove_group(clean_slug)
+    if not record:
+        typer.echo(f"Group '{slug}' not found.")
+        raise typer.Exit(code=1)
+
+    typer.echo(f"Removed group '{record.slug}'.")
+
 def run() -> None:
     app()
 
