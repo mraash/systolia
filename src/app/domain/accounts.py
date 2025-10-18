@@ -4,8 +4,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-PlatformKey = str
-
 
 @dataclass(frozen=True)
 class AccountMetadata:
@@ -22,7 +20,7 @@ class AccountCreate:
     """Payload required to persist a new account."""
 
     slug: str
-    platform: PlatformKey
+    platform_id: int
     description: Optional[str]
     platform_data: Dict[str, Any]
 
@@ -33,7 +31,10 @@ class AccountRecord:
 
     id: int
     slug: str
-    platform: PlatformKey
+    platform_id: int
+    platform_key: str
+    platform_slug: str
+    platform_name: str
     description: Optional[str]
     platform_data: Dict[str, Any]
     added_at: datetime

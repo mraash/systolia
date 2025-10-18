@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, Iterable
 
-from app.platforms.base import PlatformInterface
-from app.platforms.telegram import TelegramPlatformService
+from app.platforms.protocol import PlatformInterface
+from app.platforms.implementations.telegram import TelegramPlatformService
 
 
 class PlatformRegistry:

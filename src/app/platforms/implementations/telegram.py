@@ -8,7 +8,7 @@ from telethon import TelegramClient
 from telethon.errors import SessionPasswordNeededError
 
 from app.domain.accounts import AccountMetadata
-from app.platforms.base import (
+from app.platforms.protocol import (
     AccountCredentials,
     AccountInputField,
     AccountPresentation,
@@ -205,4 +205,3 @@ class TelegramPlatformService(PlatformInterface):
                 await client.send_file(peer, file=str(photo), caption=message or None)
             else:
                 await client.send_message(peer, message)
-

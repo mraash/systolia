@@ -1,6 +1,6 @@
-"""Platform registry and implementations."""
+"""Platform registry, protocol, and concrete services."""
 
-from .base import (
+from .protocol import (
     AccountCredentials,
     AccountInputField,
     AccountPresentation,

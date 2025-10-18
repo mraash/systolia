@@ -11,6 +11,7 @@ from app.cli.prompt import TyperPrompt
 from app.platforms import AccountInputField, PlatformRegistry, create_default_registry
 from app.repositories.accounts import AccountRepository
 from app.repositories.groups import GroupRepository
+from app.repositories.platforms import PlatformRepository
 from app.services.accounts import AccountService
 from app.services.campaigns import CampaignConfigError, CampaignContext, CampaignLoader, CampaignRunner
 from app.services.groups import GroupService
@@ -42,13 +43,15 @@ SLUG_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 def _build_manager(prompt: TyperPrompt) -> AccountService:
+    platform_store = PlatformRepository(DB_PATH)
     repository = AccountRepository(DB_PATH)
-    return AccountService(repository, _get_platform_registry(), prompt, SESSION_DIR)
+    return AccountService(repository, platform_store, _get_platform_registry(), prompt, SESSION_DIR)
 
 
 def _build_group_service() -> GroupService:
+    platform_store = PlatformRepository(DB_PATH)
     repository = GroupRepository(DB_PATH)
-    return GroupService(repository, _get_platform_registry())
+    return GroupService(repository, platform_store, _get_platform_registry())
 
 
 def _validate_slug(value: str, *, label: str) -> str:
@@ -69,7 +72,7 @@ def account_add(
         "-n",
         help="Unique slug for the account.",
     ),
-    platform: str = typer.Option("telegram", "--platform", "-p", help="Platform identifier (default: telegram)."),
+    platform: str = typer.Option("tg", "--platform", "-p", help="Platform slug (default: tg)."),
     api_id: Optional[int] = typer.Option(None, "--api-id", help="Platform API id."),
     api_hash: Optional[str] = typer.Option(None, "--api-hash", help="Platform API hash."),
     session: Optional[str] = typer.Option(
@@ -87,12 +90,14 @@ def account_add(
         slug = prompt.ask("Account slug", allow_empty=False)
     account_slug = _validate_slug(slug.strip(), label="Account slug")
 
-    platform_key = platform.strip().lower()
-    supported = manager.supported_platforms()
-    if platform_key not in supported:
-        raise typer.BadParameter(f"Unsupported platform '{platform_key}'. Supported values: {', '.join(supported)}")
+    platform_slug = platform.strip().lower()
+    supported_records = manager.supported_platform_records()
+    supported_slugs = [record.slug for record in supported_records]
+    if platform_slug not in supported_slugs:
+        readable = ", ".join(f"{record.slug} ({record.name})" for record in supported_records) or "<none>"
+        raise typer.BadParameter(f"Unsupported platform '{platform_slug}'. Supported values: {readable}")
 
-    input_spec = manager.account_input_spec(platform_key)
+    input_spec = manager.account_input_spec(platform_slug)
     provided_inputs: dict[str, Any] = {}
     if api_id is not None:
         provided_inputs["api_id"] = api_id
@@ -165,14 +170,14 @@ def account_add(
 
     if unused_inputs:
         typer.echo(
-            f"Warning: unused options for platform '{platform_key}': "
+            f"Warning: unused options for platform '{platform_slug}': "
             f"{', '.join(sorted(unused_inputs))}"
         )
 
     try:
         record = manager.add_account(
             slug=account_slug,
-            platform=platform_key,
+            platform_slug=platform_slug,
             session=session.strip() if session else None,
             description=description.strip() if description else None,
             platform_inputs=platform_inputs,
@@ -182,7 +187,8 @@ def account_add(
         raise typer.Exit(code=1) from exc
 
     presentation = manager.describe_account(record)
-    typer.echo(f"Stored account '{record.slug}' for platform '{record.platform}'.")
+    platform_label = f"{record.platform_slug} ({record.platform_name})"
+    typer.echo(f"Stored account '{record.slug}' for platform '{platform_label}'.")
     typer.echo(f"  ID: {presentation.external_id or '-'}")
     typer.echo(f"  Link: {presentation.link or '-'}")
     session_path_value = presentation.session_path or "-"
@@ -206,7 +212,7 @@ def account_list() -> None:
         rows.append(
             (
                 record.slug,
-                record.platform,
+                record.platform_slug,
                 presentation.link or "-",
                 presentation.phone or "-",
                 record.added_at.strftime("%Y-%m-%d %H:%M"),
@@ -387,7 +393,7 @@ def group_list() -> None:
         rows.append(
             (
                 record.slug,
-                record.platform,
+                record.platform_slug,
                 platform_link,
                 record.added_at.strftime("%Y-%m-%d %H:%M"),
                 record.description or "-",
