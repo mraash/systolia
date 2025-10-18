@@ -189,6 +189,11 @@ def message_send(
         "--message-file",
         help="Optional text file containing the message body.",
     ),
+    photo: Optional[Path] = typer.Option(
+        None,
+        "--photo",
+        help="Optional path to a photo to attach.",
+    ),
 ) -> None:
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
@@ -217,8 +222,17 @@ def message_send(
     if not payload:
         payload = prompt.ask("Message text", allow_empty=False)
 
+    photo_path: Optional[Path] = None
+    if photo:
+        photo_path = photo.expanduser()
+        if not photo_path.is_absolute():
+            photo_path = photo_path.resolve()
+        if not photo_path.exists():
+            typer.echo(f"Photo '{photo_path}' not found.")
+            raise typer.Exit(code=1)
+
     try:
-        manager.send_text_message(account_name, peer_value, payload)
+        manager.send_text_message(account_name, peer_value, payload, photo=photo_path)
     except ValueError as exc:
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc

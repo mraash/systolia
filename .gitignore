@@ -20,6 +20,7 @@ dist/
 # Project data
 data/
 sessions/
+assets/
 
 # SQLite databases created during development
 *.db

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from app.domain.campaigns import CampaignDefinition, CampaignEvent
+from app.domain.campaigns import CampaignDefinition, CampaignEvent, CampaignMessage
 from app.services.accounts import AccountService
 from app.services.groups import GroupService
 
@@ -85,7 +85,19 @@ class CampaignLoader:
             raise CampaignConfigError(f"Campaign '{campaign_slug}': event #{index} has invalid 'peer' value.")
         if group is not None and not isinstance(group, str):
             raise CampaignConfigError(f"Campaign '{campaign_slug}': event #{index} has invalid 'group' value.")
-        text = self._require_str(raw, "text", campaign_slug)
+
+        message_payload = raw.get("message")
+        if message_payload is None:
+            # backward compatibility for legacy layouts
+            message_payload = {
+                "text": raw.get("text"),
+                "photo_path": raw.get("photo_path"),
+            }
+        if not isinstance(message_payload, dict):
+            raise CampaignConfigError(f"Campaign '{campaign_slug}': event #{index} has invalid 'message' block.")
+
+        message = self._parse_message(campaign_slug, index, message_payload)
+
         delay_seconds = float(raw.get("delay_seconds", 0))
         if delay_seconds < 0:
             raise CampaignConfigError(
@@ -95,7 +107,7 @@ class CampaignLoader:
             account=account,
             peer=peer,
             group=group,
-            text=text,
+            message=message,
             delay_seconds=delay_seconds,
         )
 
@@ -106,6 +118,21 @@ class CampaignLoader:
             prefix = f"Campaign '{campaign_slug}': " if campaign_slug else ""
             raise CampaignConfigError(f"{prefix}Field '{field}' must be a non-empty string.")
         return value.strip()
+
+    def _parse_message(self, campaign_slug: str, index: int, raw: dict) -> CampaignMessage:
+        text = self._require_str(raw, "text", campaign_slug)
+        photo_value = raw.get("photo_path")
+        photo: Optional[Path] = None
+        if photo_value is not None:
+            if not isinstance(photo_value, str) or not photo_value.strip():
+                raise CampaignConfigError(
+                    f"Campaign '{campaign_slug}': event #{index} has invalid 'photo_path' value."
+                )
+            candidate = Path(photo_value.strip()).expanduser()
+            if not candidate.is_absolute():
+                candidate = (self._path.parent / candidate).resolve()
+            photo = candidate
+        return CampaignMessage(text=text, photo=photo)
 
 
 @dataclass
@@ -153,12 +180,16 @@ class CampaignRunner:
                 )
                 continue
 
+            text = event.message.text
+            photo_path = self._resolve_photo_path(campaign.slug, idx, event.message.photo)
+
             self._log(
                 f"[{campaign.slug}] Event #{idx}: sending via account '{event.account}' to '{peer}' "
                 f"after {event.delay_seconds}s delay."
+                + (f" (with photo '{photo_path}')" if photo_path else "")
             )
             try:
-                await self._accounts.send_text_message_async(event.account, peer, event.text)
+                await self._accounts.send_text_message_async(event.account, peer, text, photo=photo_path)
             except Exception as exc:
                 self._log(
                     f"[{campaign.slug}] Event #{idx}: error while sending to '{peer}' with account '{event.account}': {exc}"
@@ -170,3 +201,13 @@ class CampaignRunner:
         if event.group:
             return self._groups.resolve_peer(event.group.strip())
         raise CampaignConfigError("Event must define either peer or group.")
+
+    def _resolve_photo_path(
+        self, campaign_slug: str, index: int, photo: Optional[Path]
+    ) -> Optional[Path]:
+        if photo is None:
+            return None
+        if not photo.exists():
+            self._log(f"[{campaign_slug}] Event #{index}: photo '{photo}' not found, skipping attachment.")
+            return None
+        return photo

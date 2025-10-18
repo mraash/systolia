@@ -33,13 +33,14 @@ class PlatformInterface(ABC):
         """Authorize account and fetch metadata."""
 
     @abstractmethod
-    async def send_text(
+    async def send_message(
         self,
         credentials: AccountCredentials,
         session_path: Path,
         prompt: "PromptSession",
         peer: str,
         message: str,
+        photo: Optional[Path],
         phone: Optional[str] = None,
     ) -> None:
-        """Send a plain text message to the specified peer."""
+        """Send a message (with optional photo) to the specified peer."""

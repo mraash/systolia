@@ -65,15 +65,20 @@ class TelegramPlatformService(PlatformInterface):
                 phone=number or phone,
             )
 
-    async def send_text(
+    async def send_message(
         self,
         credentials: AccountCredentials,
         session_path: Path,
         prompt: PromptSession,
         peer: str,
         message: str,
+        photo: Optional[Path],
         phone: Optional[str] = None,
     ) -> None:
         async with self._client(credentials, session_path) as client:
             await self._ensure_authorized(client, prompt, phone)
-            await client.send_message(peer, message)
+            if photo:
+                await client.send_file(peer, file=str(photo), caption=message or None)
+            else:
+                await client.send_message(peer, message)
+

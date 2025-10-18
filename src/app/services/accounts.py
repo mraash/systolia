@@ -68,10 +68,12 @@ class AccountService:
     def supported_platforms(self) -> List[str]:
         return list(self._platforms.keys())
 
-    def send_text_message(self, name: str, peer: str, message: str) -> None:
-        asyncio.run(self.send_text_message_async(name, peer, message))
+    def send_text_message(self, name: str, peer: str, message: str, photo: Optional[Path] = None) -> None:
+        asyncio.run(self.send_text_message_async(name, peer, message, photo=photo))
 
-    async def send_text_message_async(self, name: str, peer: str, message: str) -> None:
+    async def send_text_message_async(
+        self, name: str, peer: str, message: str, photo: Optional[Path] = None
+    ) -> None:
         account = self._repository.get_by_name(name)
         if not account:
             raise ValueError(f"Account '{name}' not found.")
@@ -79,7 +81,7 @@ class AccountService:
         service = self._platforms.get(account.platform)
         session_path = account.session_path
         phone = account.phone
-        await service.send_text(credentials, session_path, self._prompt, peer, message, phone)
+        await service.send_message(credentials, session_path, self._prompt, peer, message, photo, phone)
 
     def _authorize(
         self,
