@@ -16,11 +16,13 @@ from app.services.campaigns import CampaignConfigError, CampaignContext, Campaig
 from app.services.groups import GroupService
 from app.settings import DB_PATH, SESSION_DIR
 
-app = typer.Typer(help="Telegram outreach toolkit")
-account_app = typer.Typer(help="Manage messaging accounts")
-message_app = typer.Typer(help="Send messages to peers")
-group_app = typer.Typer(help="Manage registry of public groups")
-campaign_app = typer.Typer(help="Run and inspect campaigns")
+CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
+
+app = typer.Typer(help="Telegram outreach toolkit", context_settings=CONTEXT_SETTINGS)
+account_app = typer.Typer(help="Manage messaging accounts", context_settings=CONTEXT_SETTINGS)
+message_app = typer.Typer(help="Send messages to peers", context_settings=CONTEXT_SETTINGS)
+group_app = typer.Typer(help="Manage registry of public groups", context_settings=CONTEXT_SETTINGS)
+campaign_app = typer.Typer(help="Run and inspect campaigns", context_settings=CONTEXT_SETTINGS)
 app.add_typer(account_app, name="account")
 app.add_typer(message_app, name="message")
 app.add_typer(group_app, name="group")
