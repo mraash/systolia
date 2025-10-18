@@ -8,8 +8,7 @@ from typing import Any, Optional
 import typer
 
 from app.cli.prompt import TyperPrompt
-from app.platforms import PlatformRegistry, create_default_registry
-from app.platforms.base import AccountInputField
+from app.platforms import AccountInputField, PlatformRegistry, create_default_registry
 from app.repositories.accounts import AccountRepository
 from app.repositories.groups import GroupRepository
 from app.services.accounts import AccountService

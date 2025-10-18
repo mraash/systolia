@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+
 from typing import List, Optional
 
 from app.domain.groups import GroupCreate, GroupRecord
-from app.platforms import PlatformRegistry
-from app.platforms.base import GroupPresentation
+from app.platforms import GroupPresentation, PlatformRegistry
 from app.repositories.groups import GroupRepository
 
 

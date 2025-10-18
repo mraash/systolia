@@ -5,8 +5,7 @@ from pathlib import Path
 from typing import Any, List, Mapping, Optional, Sequence
 
 from app.domain.accounts import AccountCreate, AccountMetadata, AccountRecord
-from app.platforms import PlatformRegistry
-from app.platforms.base import AccountInputField, AccountPresentation, AccountRuntime, PlatformInterface
+from app.platforms import AccountInputField, AccountPresentation, AccountRuntime, PlatformInterface, PlatformRegistry
 from app.repositories.accounts import AccountRepository
 from app.services.prompt import PromptSession
 
