@@ -34,6 +34,12 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 2. `GroupService.add_group` validates input and persists it through `GroupRepository` (same SQLite database).
 3. Listing/removal commands reuse the service to query/delete entries, outputting a tabular view in the CLI.
 
+### Execution flow (`campaign run`)
+
+1. CLI command reads JSON config (по умолчанию `data/campaigns.json`) и выбирает нужную кампанию (плоский список событий).
+2. `CampaignRunner` проходит события последовательно: ждет `delay_seconds`, резолвит получателя (явный `peer` либо slug группы через `GroupService`) и вызывает `AccountService.send_text_message_async`.
+3. Если `is_infinite = true`, после завершения всех событий раннер делает паузу `pause_seconds` и повторяет цикл; иначе кампания завершается.
+
 ### Storage
 
 - SQLite database lives at `data/app.db`; schema creation runs automatically when the repositories initialise.
@@ -42,7 +48,7 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 ### Extension points
 
 - **Platforms**: implement `PlatformInterface`, register a concrete service (e.g., `TelegramPlatformService`) in `platforms/registry.py`, and the CLI instantly supports the new provider.
-- **Data domains**: add domain models + repository tables for statistics, campaigns, etc.; reuse services to orchestrate them.
+- **Data domains**: add domain models + repository tables for statistics, campaigns state, etc.; reuse services to orchestrate them.
 - **Interfaces**: build additional entry points (REST API, scheduler) that reuse `AccountService` and supply their own `PromptSession` implementation (maybe non-interactive).
 
 ### Rationale

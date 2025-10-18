@@ -27,3 +27,27 @@ class GroupService:
 
     def get_group(self, slug: str) -> Optional[GroupRecord]:
         return self._repository.get_by_slug(slug)
+
+    def resolve_peer(self, slug: str) -> str:
+        record = self.get_group(slug)
+        if not record:
+            raise ValueError(f"Group '{slug}' not found.")
+        return self._link_to_peer(record.link)
+
+    @staticmethod
+    def _link_to_peer(link: str) -> str:
+        candidate = (link or "").strip()
+        if not candidate:
+            raise ValueError("Group link cannot be empty.")
+        candidate = candidate.split("?")[0]
+        for prefix in ("https://", "http://"):
+            if candidate.lower().startswith(prefix):
+                candidate = candidate[len(prefix):]
+                break
+        candidate = candidate.lstrip("@")
+        if candidate.lower().startswith("t.me/"):
+            candidate = candidate[5:]
+        candidate = candidate.strip().strip("/")
+        if not candidate:
+            raise ValueError("Group link must point to a public handle (e.g., https://t.me/example).")
+        return f"@{candidate}"

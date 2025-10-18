@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import asyncio
 from pathlib import Path
 from typing import Optional
 
@@ -11,6 +12,7 @@ from app.platforms import create_default_registry
 from app.repositories.accounts import AccountRepository
 from app.repositories.groups import GroupRepository
 from app.services.accounts import AccountService
+from app.services.campaigns import CampaignConfigError, CampaignContext, CampaignLoader, CampaignRunner
 from app.services.groups import GroupService
 from app.settings import DB_PATH, SESSION_DIR
 
@@ -18,9 +20,11 @@ app = typer.Typer(help="Telegram outreach toolkit")
 account_app = typer.Typer(help="Manage messaging accounts")
 message_app = typer.Typer(help="Send messages to peers")
 group_app = typer.Typer(help="Manage registry of public groups")
+campaign_app = typer.Typer(help="Run and inspect campaigns")
 app.add_typer(account_app, name="account")
 app.add_typer(message_app, name="message")
 app.add_typer(group_app, name="group")
+app.add_typer(campaign_app, name="campaign")
 
 SLUG_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
@@ -42,22 +46,6 @@ def _validate_slug(value: str, *, label: str) -> str:
             f"{label} must start with a letter and contain only letters, digits, '-' or '_' characters."
         )
     return value
-
-
-def _link_from_group(link: str) -> str:
-    candidate = link.strip()
-    if not candidate:
-        raise typer.BadParameter("Group link cannot be empty.")
-    for prefix in ("https://", "http://"):
-        if candidate.startswith(prefix):
-            candidate = candidate[len(prefix):]
-            break
-    if candidate.startswith("t.me/"):
-        candidate = candidate[5:]
-    candidate = candidate.lstrip("@").split("?")[0].strip("/")
-    if not candidate:
-        raise typer.BadParameter("Group link must point to a public @handle (e.g., https://t.me/example).")
-    return f"@{candidate}"
 
 
 @account_app.command("add")
@@ -204,6 +192,7 @@ def message_send(
 ) -> None:
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
+    group_service = _build_group_service()
 
     account_name = _validate_slug(account.strip(), label="Account name")
 
@@ -212,12 +201,11 @@ def message_send(
 
     if group:
         group_slug = _validate_slug(group.strip(), label="Group slug")
-        group_service = _build_group_service()
-        record = group_service.get_group(group_slug)
-        if not record:
-            typer.echo(f"Group '{group_slug}' not found.")
-            raise typer.Exit(code=1)
-        peer_value = _link_from_group(record.link)
+        try:
+            peer_value = group_service.resolve_peer(group_slug)
+        except ValueError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(code=1) from exc
     else:
         peer_value = peer.strip() if peer else ""
         if not peer_value:
@@ -326,6 +314,35 @@ def group_remove(
         raise typer.Exit(code=1)
 
     typer.echo(f"Removed group '{record.slug}'.")
+
+
+@campaign_app.command("run")
+def campaign_run(
+    slug: str = typer.Option(..., "--slug", "-s", help="Campaign slug to run."),
+    config: Path = typer.Option(Path("data/campaigns.json"), "--config", "-c", help="Path to campaigns config."),
+) -> None:
+    loader = CampaignLoader(config)
+    try:
+        campaign = loader.load(slug)
+    except CampaignConfigError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1)
+
+    prompt = TyperPrompt()
+    account_service = _build_manager(prompt)
+    group_service = _build_group_service()
+    context = CampaignContext(
+        account_service=account_service,
+        group_service=group_service,
+        logger=lambda message: typer.echo(message),
+    )
+    runner = CampaignRunner(context)
+
+    typer.echo(f"Running campaign '{campaign.slug}' ({campaign.title}). Press Ctrl+C to stop.")
+    try:
+        asyncio.run(runner.run(campaign))
+    except KeyboardInterrupt:
+        typer.echo("Campaign interrupted by user.")
 
 def run() -> None:
     app()
