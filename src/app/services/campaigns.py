@@ -9,6 +9,7 @@ from typing import Callable, List, Optional
 from app.domain.campaigns import CampaignDefinition, CampaignEvent, CampaignMessage
 from app.services.accounts import AccountService
 from app.services.groups import GroupService
+from app.utils.text import render_spintax
 
 Logger = Callable[[str], None]
 
@@ -139,7 +140,8 @@ class CampaignLoader:
 class CampaignContext:
     account_service: AccountService
     group_service: GroupService
-    logger: Logger
+    info_logger: Logger
+    error_logger: Logger
 
 
 class CampaignRunner:
@@ -148,14 +150,18 @@ class CampaignRunner:
     def __init__(self, context: CampaignContext) -> None:
         self._accounts = context.account_service
         self._groups = context.group_service
-        self._log = context.logger
+        self._log_info = context.info_logger
+        self._log_error = context.error_logger
+
+    def _log(self, message: str, *, error: bool = False) -> None:
+        (self._log_error if error else self._log_info)(message)
 
     async def run(self, campaign: CampaignDefinition) -> None:
         iteration = 0
         try:
             while True:
                 iteration += 1
-                self._log(f"Starting campaign '{campaign.slug}' iteration #{iteration}.")
+                self._log(f"[{campaign.slug}] Iteration #{iteration}")
                 await self._run_once(campaign)
                 if not campaign.is_infinite:
                     break
@@ -169,30 +175,32 @@ class CampaignRunner:
 
     async def _run_once(self, campaign: CampaignDefinition) -> None:
         for idx, event in enumerate(campaign.events, start=1):
-            if event.delay_seconds:
+            if event.delay_seconds > 0:
                 await asyncio.sleep(event.delay_seconds)
+
+            target_label = event.group or event.peer or "<unknown>"
+
             try:
                 peer = self._resolve_peer(event)
             except Exception as exc:
-                self._log(
-                    f"[{campaign.slug}] Skipping event #{idx}: failed to resolve peer "
-                    f"(account='{event.account}', group='{event.group}', peer='{event.peer}') — {exc}"
+                self._log_error(
+                    f"[{campaign.slug}] Event #{idx}: failed to resolve peer ('{event.account}' -> '{target_label}'): {exc}"
                 )
                 continue
 
-            text = event.message.text
+            text = render_spintax(event.message.text)
             photo_path = self._resolve_photo_path(campaign.slug, idx, event.message.photo)
 
-            self._log(
-                f"[{campaign.slug}] Event #{idx}: sending via account '{event.account}' to '{peer}' "
-                f"after {event.delay_seconds}s delay."
-                + (f" (with photo '{photo_path}')" if photo_path else "")
-            )
+            log_message = f"[{campaign.slug}] Event #{idx}: {event.account} -> {target_label}"
+            if photo_path:
+                log_message += f" (photo '{photo_path}')"
+            self._log(log_message)
+
             try:
                 await self._accounts.send_text_message_async(event.account, peer, text, photo=photo_path)
             except Exception as exc:
-                self._log(
-                    f"[{campaign.slug}] Event #{idx}: error while sending to '{peer}' with account '{event.account}': {exc}"
+                self._log_error(
+                    f"[{campaign.slug}] Event #{idx}: {event.account} -> {target_label} ({peer}) says: {exc}"
                 )
 
     def _resolve_peer(self, event: CampaignEvent) -> str:
@@ -208,6 +216,7 @@ class CampaignRunner:
         if photo is None:
             return None
         if not photo.exists():
-            self._log(f"[{campaign_slug}] Event #{index}: photo '{photo}' not found, skipping attachment.")
+            self._log_error(f"[{campaign_slug}] Event #{index}: photo '{photo}' not found, skipping attachment.")
             return None
         return photo
+

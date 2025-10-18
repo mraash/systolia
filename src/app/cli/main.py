@@ -14,6 +14,7 @@ from app.repositories.groups import GroupRepository
 from app.services.accounts import AccountService
 from app.services.campaigns import CampaignConfigError, CampaignContext, CampaignLoader, CampaignRunner
 from app.services.groups import GroupService
+from app.utils.text import render_spintax
 from app.settings import DB_PATH, SESSION_DIR
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
@@ -223,6 +224,7 @@ def message_send(
         payload = message_file.read_text(encoding="utf-8").strip()
     if not payload:
         payload = prompt.ask("Message text", allow_empty=False)
+    payload = render_spintax(payload)
 
     photo_path: Optional[Path] = None
     if photo:
@@ -350,7 +352,8 @@ def campaign_run(
     context = CampaignContext(
         account_service=account_service,
         group_service=group_service,
-        logger=lambda message: typer.echo(message),
+        info_logger=lambda message: typer.secho(message, fg="bright_blue"),
+        error_logger=lambda message: typer.secho(message, fg="red"),
     )
     runner = CampaignRunner(context)
 

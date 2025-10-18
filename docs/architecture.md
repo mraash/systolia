@@ -40,6 +40,10 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 2. `CampaignRunner` проходит события последовательно: ждет `delay_seconds`, резолвит получателя (явный `peer` либо slug группы через `GroupService`) и вызывает `AccountService.send_text_message_async`.
 3. Если `is_infinite = true`, после завершения всех событий раннер делает паузу `pause_seconds` и повторяет цикл; иначе кампания завершается.
 
+Каждое событие содержит блок `message` с текстом и опциональным `photo_path`. Текст поддерживает спинтакс-выражения вида `Привет{ всем| друзьям}`; при выполнении выбирается случайный вариант.
+
+К каждому событию привязан блок `message` (текст + опциональный `photo_path`). Текст поддерживает простые вариации в формате спинтакса, например `Привет{ всем| друзьям}`., после завершения всех событий раннер делает паузу `pause_seconds` и повторяет цикл; иначе кампания завершается.
+
 ### Storage
 
 - SQLite database lives at `data/app.db`; schema creation runs automatically when the repositories initialise.
