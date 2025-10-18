@@ -20,7 +20,7 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 2. `AccountService.add_account` resolves the session file path and asks the platform service to authorise.
 3. `TelegramPlatformService.authorize` performs Telethon login, using the `PromptSession` interface for codes/passwords, and returns profile metadata.
 4. `AccountService` assembles an `AccountCreate` payload and persists it through the repository.
-5. CLI prints a summary; the Telethon session file lands in `sessions/<platform>/<name>.session`.
+5. CLI prints a summary; the Telethon session file lands in `sessions/<platform>/<slug>.session`.
 
 ### Execution flow (`message send`)
 
@@ -30,7 +30,7 @@ The project is organised as a layered monorepo under `src/app/` so that domain l
 
 ### Execution flow (`group add`)
 
-1. CLI command (or prompt) captures a slug, title, link, and optional description.
+1. CLI command gathers a slug and link, optionally accepting display metadata and description.
 2. `GroupService.add_group` validates input and persists it through `GroupRepository` (same SQLite database).
 3. Listing/removal commands reuse the service to query/delete entries, outputting a tabular view in the CLI.
 

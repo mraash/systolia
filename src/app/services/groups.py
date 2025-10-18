@@ -10,14 +10,16 @@ class GroupService:
     def __init__(self, repository: GroupRepository) -> None:
         self._repository = repository
 
-    def add_group(self, *, slug: str, title: str, link: str, description: Optional[str]) -> GroupRecord:
+    def add_group(self, *, slug: str, title: Optional[str], link: str, description: Optional[str]) -> GroupRecord:
         platform = "telegram"
+        platform_data = {"link": link.strip()}
+        if title:
+            platform_data["title"] = title.strip()
         payload = GroupCreate(
             slug=slug,
-            title=title.strip(),
             platform=platform,
             description=description.strip() if description else None,
-            platform_data={"link": link.strip()},
+            platform_data=platform_data,
         )
         return self._repository.add(payload)
 

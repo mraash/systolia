@@ -21,7 +21,7 @@ class AccountMetadata:
 class AccountCreate:
     """Payload required to persist a new account."""
 
-    name: str
+    slug: str
     platform: PlatformKey
     description: Optional[str]
     platform_data: Dict[str, Any]
@@ -32,17 +32,24 @@ class AccountRecord:
     """Stored account representation retrieved from the repository."""
 
     id: int
-    name: str
+    slug: str
     platform: PlatformKey
     description: Optional[str]
     platform_data: Dict[str, Any]
     added_at: datetime
 
     def display_label(self) -> str:
-        username = self.platform_data.get("username")
-        if username:
-            candidate = f"@{username}"
-        else:
-            candidate = self.platform_data.get("full_name") or ""
-        candidate = candidate.strip() if isinstance(candidate, str) else ""
-        return f"{self.name} {candidate}".strip()
+        link = self.platform_data.get("link")
+        candidate = ""
+        if isinstance(link, str):
+            handle = link.strip()
+            if "t.me/" in handle:
+                handle = handle.split("t.me/", 1)[1]
+            handle = handle.rsplit("/", 1)[-1] if "/" in handle else handle
+            handle = handle.lstrip("@").strip()
+            if handle:
+                candidate = f"@{handle}"
+        if not candidate:
+            phone = self.platform_data.get("phone")
+            candidate = phone.strip() if isinstance(phone, str) else ""
+        return f"{self.slug} {candidate}".strip()

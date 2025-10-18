@@ -53,14 +53,21 @@ def _validate_slug(value: str, *, label: str) -> str:
 
 @account_app.command("add")
 def account_add(
-    name: Optional[str] = typer.Option(None, "--name", "-n", help="Unique name for the account."),
+    slug: Optional[str] = typer.Option(
+        None,
+        "--slug",
+        "-s",
+        "--name",
+        "-n",
+        help="Unique slug for the account.",
+    ),
     platform: str = typer.Option("telegram", "--platform", "-p", help="Platform identifier (default: telegram)."),
     api_id: Optional[int] = typer.Option(None, "--api-id", help="Platform API id."),
     api_hash: Optional[str] = typer.Option(None, "--api-hash", help="Platform API hash."),
     session: Optional[str] = typer.Option(
         None,
         "--session",
-        help="Custom path for session file (default: sessions/<platform>/<name>.session).",
+        help="Custom path for session file (default: sessions/<platform>/<slug>.session).",
     ),
     phone: Optional[str] = typer.Option(None, "--phone", help="Phone number with country code (+7...)."),
     description: Optional[str] = typer.Option(None, "--description", "-d", help="Optional note about the account."),
@@ -68,9 +75,9 @@ def account_add(
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
 
-    if not name:
-        name = prompt.ask("Account name", allow_empty=False)
-    name = _validate_slug(name.strip(), label="Account name")
+    if not slug:
+        slug = prompt.ask("Account slug", allow_empty=False)
+    account_slug = _validate_slug(slug.strip(), label="Account slug")
 
     platform_key = platform.strip().lower()
     supported = manager.supported_platforms()
@@ -84,7 +91,7 @@ def account_add(
 
     try:
         record = manager.add_account(
-            name=name,
+            slug=account_slug,
             platform=platform_key,
             api_id=api_id,
             api_hash=api_hash,
@@ -97,10 +104,9 @@ def account_add(
         raise typer.Exit(code=1) from exc
 
     platform_data = record.platform_data
-    typer.echo(f"Stored account '{record.name}' for platform '{record.platform}'.")
+    typer.echo(f"Stored account '{record.slug}' for platform '{record.platform}'.")
     typer.echo(f"  ID: {platform_data.get('external_id') or '-'}")
-    typer.echo(f"  Username: {platform_data.get('username') or '-'}")
-    typer.echo(f"  Full name: {platform_data.get('full_name') or '-'}")
+    typer.echo(f"  Link: {platform_data.get('link') or '-'}")
     session_path_value = platform_data.get("session_path") or "-"
     typer.echo(f"  Session file: {session_path_value}")
 
@@ -115,16 +121,15 @@ def account_list() -> None:
         typer.echo("No accounts stored yet.")
         raise typer.Exit(code=0)
 
-    headers = ("Name", "Platform", "Username", "Full name", "Phone", "Added", "Description")
+    headers = ("Slug", "Platform", "Link", "Phone", "Added", "Description")
     rows = []
     for record in records:
         data = record.platform_data
         rows.append(
             (
-                record.name,
+                record.slug,
                 record.platform,
-                data.get("username") or "-",
-                data.get("full_name") or "-",
+                data.get("link") or "-",
                 data.get("phone") or "-",
                 record.added_at.strftime("%Y-%m-%d %H:%M"),
                 record.description or "-",
@@ -156,7 +161,7 @@ def account_list() -> None:
 
 @account_app.command("remove")
 def account_remove(
-    name: str = typer.Argument(..., help="Account name to remove."),
+    slug: str = typer.Argument(..., help="Account slug to remove."),
     delete_session: bool = typer.Option(
         False,
         "--delete-session",
@@ -166,10 +171,10 @@ def account_remove(
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
 
-    clean_name = _validate_slug(name.strip(), label="Account name")
-    record = manager.remove_account(clean_name)
+    clean_slug = _validate_slug(slug.strip(), label="Account slug")
+    record = manager.remove_account(clean_slug)
     if not record:
-        typer.echo(f"Account '{name}' not found.")
+        typer.echo(f"Account '{slug}' not found.")
         raise typer.Exit(code=1)
 
     if delete_session:
@@ -186,12 +191,12 @@ def account_remove(
             except PermissionError:
                 typer.echo(f"Could not delete session file {session_path} (permission denied).")
 
-    typer.echo(f"Removed account '{record.name}'.")
+    typer.echo(f"Removed account '{record.slug}'.")
 
 
 @message_app.command("send")
 def message_send(
-    account: str = typer.Option(..., "--account", "-a", help="Account name (slug) used during account add."),
+    account: str = typer.Option(..., "--account", "-a", help="Account slug used during account add."),
     peer: Optional[str] = typer.Option(None, "--peer", "-p", help="Username, @handle, or chat ID."),
     group: Optional[str] = typer.Option(None, "--group", "-g", help="Group slug stored in the registry."),
     message: Optional[str] = typer.Option(None, "--message", "-m", help="Text to send."),
@@ -210,7 +215,7 @@ def message_send(
     manager = _build_manager(prompt)
     group_service = _build_group_service()
 
-    account_name = _validate_slug(account.strip(), label="Account name")
+    account_slug = _validate_slug(account.strip(), label="Account slug")
 
     if bool(peer) == bool(group):
         raise typer.BadParameter("Provide either --peer or --group (exactly one).")
@@ -244,7 +249,7 @@ def message_send(
             raise typer.Exit(code=1)
 
     try:
-        manager.send_text_message(account_name, peer_value, payload, photo=photo_path)
+        manager.send_text_message(account_slug, peer_value, payload, photo=photo_path)
     except ValueError as exc:
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
@@ -266,7 +271,7 @@ def group_add(
         slug = prompt.ask("Group slug", allow_empty=False)
     clean_slug = _validate_slug(slug.strip(), label="Group slug")
 
-    group_title = title.strip() if title else prompt.ask("Group title", allow_empty=False).strip()
+    group_title = title.strip() if title else None
     group_link = link.strip() if link else prompt.ask("Group link (https://t.me/...)",
                                                       allow_empty=False).strip()
     if not group_link.startswith("http"):
@@ -295,14 +300,13 @@ def group_list() -> None:
         typer.echo("No groups stored yet.")
         raise typer.Exit(code=0)
 
-    headers = ("Slug", "Title", "Platform", "Link", "Added", "Description")
+    headers = ("Slug", "Platform", "Link", "Added", "Description")
     rows = []
     for record in records:
         platform_link = record.platform_data.get("link") or "-"
         rows.append(
             (
                 record.slug,
-                record.title,
                 record.platform,
                 platform_link,
                 record.added_at.strftime("%Y-%m-%d %H:%M"),

@@ -12,7 +12,7 @@ from app.domain.accounts import AccountCreate, AccountRecord
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
+    slug TEXT NOT NULL UNIQUE,
     platform TEXT NOT NULL,
     description TEXT,
     platform_data TEXT NOT NULL,
@@ -44,12 +44,12 @@ class AccountRepository:
                 cursor = conn.execute(
                     """
                     INSERT INTO accounts (
-                        name, platform, description, platform_data
+                        slug, platform, description, platform_data
                     )
-                    VALUES (:name, :platform, :description, :platform_data)
+                    VALUES (:slug, :platform, :description, :platform_data)
                     """,
                     {
-                        "name": payload.name,
+                        "slug": payload.slug,
                         "platform": payload.platform,
                         "description": payload.description,
                         "platform_data": json.dumps(payload.platform_data, ensure_ascii=False),
@@ -58,13 +58,13 @@ class AccountRepository:
                 account_id = cursor.lastrowid
                 row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
         except sqlite3.IntegrityError as exc:
-            raise ValueError(f"Account '{payload.name}' already exists.") from exc
+            raise ValueError(f"Account '{payload.slug}' already exists.") from exc
 
         return self._row_to_record(row)
 
-    def get_by_name(self, name: str) -> Optional[AccountRecord]:
+    def get_by_slug(self, slug: str) -> Optional[AccountRecord]:
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
+            row = conn.execute("SELECT * FROM accounts WHERE slug = ?", (slug,)).fetchone()
         return self._row_to_record(row) if row else None
 
     def list_accounts(self) -> List[AccountRecord]:
@@ -72,12 +72,12 @@ class AccountRepository:
             rows = conn.execute("SELECT * FROM accounts ORDER BY added_at DESC").fetchall()
         return [self._row_to_record(row) for row in rows]
 
-    def remove(self, name: str) -> Optional[AccountRecord]:
+    def remove(self, slug: str) -> Optional[AccountRecord]:
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
+            row = conn.execute("SELECT * FROM accounts WHERE slug = ?", (slug,)).fetchone()
             if not row:
                 return None
-            conn.execute("DELETE FROM accounts WHERE name = ?", (name,))
+            conn.execute("DELETE FROM accounts WHERE slug = ?", (slug,))
         return self._row_to_record(row)
 
     def _row_to_record(self, row: sqlite3.Row) -> AccountRecord:
@@ -85,7 +85,7 @@ class AccountRepository:
         platform_data = json.loads(row["platform_data"]) if row["platform_data"] else {}
         return AccountRecord(
             id=int(row["id"]),
-            name=str(row["name"]),
+            slug=str(row["slug"]),
             platform=str(row["platform"]),
             description=row["description"],
             platform_data=platform_data,

@@ -13,7 +13,6 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     slug TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
     platform TEXT NOT NULL,
     description TEXT,
     platform_data TEXT NOT NULL,
@@ -42,12 +41,11 @@ class GroupRepository:
             with self._connect() as conn:
                 cursor = conn.execute(
                     """
-                    INSERT INTO groups (slug, title, platform, description, platform_data)
-                    VALUES (:slug, :title, :platform, :description, :platform_data)
+                    INSERT INTO groups (slug, platform, description, platform_data)
+                    VALUES (:slug, :platform, :description, :platform_data)
                     """,
                     {
                         "slug": payload.slug,
-                        "title": payload.title,
                         "platform": payload.platform,
                         "description": payload.description,
                         "platform_data": json.dumps(payload.platform_data, ensure_ascii=False),
@@ -82,7 +80,6 @@ class GroupRepository:
         return GroupRecord(
             id=int(row["id"]),
             slug=str(row["slug"]),
-            title=str(row["title"]),
             platform=str(row["platform"]),
             description=row["description"],
             platform_data=json.loads(row["platform_data"]) if row["platform_data"] else {},
