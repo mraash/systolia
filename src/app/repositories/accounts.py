@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -13,14 +14,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
     platform TEXT NOT NULL,
-    api_id INTEGER NOT NULL,
-    api_hash TEXT NOT NULL,
-    session_path TEXT NOT NULL,
-    phone TEXT,
-    external_id TEXT,
-    username TEXT,
-    full_name TEXT,
     description TEXT,
+    platform_data TEXT NOT NULL,
     added_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
@@ -49,25 +44,15 @@ class AccountRepository:
                 cursor = conn.execute(
                     """
                     INSERT INTO accounts (
-                        name, platform, api_id, api_hash,
-                        session_path, phone, external_id, username,
-                        full_name, description
+                        name, platform, description, platform_data
                     )
-                    VALUES (:name, :platform, :api_id, :api_hash,
-                            :session_path, :phone, :external_id, :username,
-                            :full_name, :description)
+                    VALUES (:name, :platform, :description, :platform_data)
                     """,
                     {
                         "name": payload.name,
                         "platform": payload.platform,
-                        "api_id": payload.api_id,
-                        "api_hash": payload.api_hash,
-                        "session_path": str(payload.session_path),
-                        "phone": payload.phone,
-                        "external_id": payload.external_id,
-                        "username": payload.username,
-                        "full_name": payload.full_name,
                         "description": payload.description,
+                        "platform_data": json.dumps(payload.platform_data, ensure_ascii=False),
                     },
                 )
                 account_id = cursor.lastrowid
@@ -97,17 +82,12 @@ class AccountRepository:
 
     def _row_to_record(self, row: sqlite3.Row) -> AccountRecord:
         added_at = datetime.fromisoformat(row["added_at"])
+        platform_data = json.loads(row["platform_data"]) if row["platform_data"] else {}
         return AccountRecord(
             id=int(row["id"]),
             name=str(row["name"]),
             platform=str(row["platform"]),
-            api_id=int(row["api_id"]),
-            api_hash=str(row["api_hash"]),
-            session_path=Path(row["session_path"]),
-            phone=row["phone"],
-            external_id=row["external_id"],
-            username=row["username"],
-            full_name=row["full_name"],
             description=row["description"],
+            platform_data=platform_data,
             added_at=added_at,
         )

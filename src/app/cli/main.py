@@ -96,11 +96,13 @@ def account_add(
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
 
+    platform_data = record.platform_data
     typer.echo(f"Stored account '{record.name}' for platform '{record.platform}'.")
-    typer.echo(f"  ID: {record.external_id or '-'}")
-    typer.echo(f"  Username: {record.username or '-'}")
-    typer.echo(f"  Full name: {record.full_name or '-'}")
-    typer.echo(f"  Session file: {record.session_path}")
+    typer.echo(f"  ID: {platform_data.get('external_id') or '-'}")
+    typer.echo(f"  Username: {platform_data.get('username') or '-'}")
+    typer.echo(f"  Full name: {platform_data.get('full_name') or '-'}")
+    session_path_value = platform_data.get("session_path") or "-"
+    typer.echo(f"  Session file: {session_path_value}")
 
 
 @account_app.command("list")
@@ -114,18 +116,20 @@ def account_list() -> None:
         raise typer.Exit(code=0)
 
     headers = ("Name", "Platform", "Username", "Full name", "Phone", "Added", "Description")
-    rows = [
-        (
-            record.name,
-            record.platform,
-            record.username or "-",
-            record.full_name or "-",
-            record.phone or "-",
-            record.added_at.strftime("%Y-%m-%d %H:%M"),
-            record.description or "-",
+    rows = []
+    for record in records:
+        data = record.platform_data
+        rows.append(
+            (
+                record.name,
+                record.platform,
+                data.get("username") or "-",
+                data.get("full_name") or "-",
+                data.get("phone") or "-",
+                record.added_at.strftime("%Y-%m-%d %H:%M"),
+                record.description or "-",
+            )
         )
-        for record in records
-    ]
 
     widths = [len(header) for header in headers]
     for row in rows:
@@ -169,14 +173,18 @@ def account_remove(
         raise typer.Exit(code=1)
 
     if delete_session:
-        session_path = Path(record.session_path)
-        try:
-            session_path.unlink()
-            typer.echo(f"Deleted session file {session_path}.")
-        except FileNotFoundError:
-            typer.echo(f"Session file {session_path} not found, nothing to delete.")
-        except PermissionError:
-            typer.echo(f"Could not delete session file {session_path} (permission denied).")
+        session_path_value = record.platform_data.get("session_path")
+        if not session_path_value:
+            typer.echo("Session file path is not set, nothing to delete.")
+        else:
+            session_path = Path(session_path_value)
+            try:
+                session_path.unlink()
+                typer.echo(f"Deleted session file {session_path}.")
+            except FileNotFoundError:
+                typer.echo(f"Session file {session_path} not found, nothing to delete.")
+            except PermissionError:
+                typer.echo(f"Could not delete session file {session_path} (permission denied).")
 
     typer.echo(f"Removed account '{record.name}'.")
 
@@ -275,7 +283,8 @@ def group_add(
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
 
-    typer.echo(f"Stored group '{record.slug}' with link {record.link}.")
+    link_value = record.platform_data.get("link") or "-"
+    typer.echo(f"Stored group '{record.slug}' with link {link_value}.")
 
 
 @group_app.command("list")
@@ -286,17 +295,20 @@ def group_list() -> None:
         typer.echo("No groups stored yet.")
         raise typer.Exit(code=0)
 
-    headers = ("Slug", "Title", "Link", "Added", "Description")
-    rows = [
-        (
-            record.slug,
-            record.title,
-            record.link,
-            record.added_at.strftime("%Y-%m-%d %H:%M"),
-            record.description or "-",
+    headers = ("Slug", "Title", "Platform", "Link", "Added", "Description")
+    rows = []
+    for record in records:
+        platform_link = record.platform_data.get("link") or "-"
+        rows.append(
+            (
+                record.slug,
+                record.title,
+                record.platform,
+                platform_link,
+                record.added_at.strftime("%Y-%m-%d %H:%M"),
+                record.description or "-",
+            )
         )
-        for record in records
-    ]
 
     widths = [len(header) for header in headers]
     for row in rows:

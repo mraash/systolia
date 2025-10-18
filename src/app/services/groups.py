@@ -11,11 +11,13 @@ class GroupService:
         self._repository = repository
 
     def add_group(self, *, slug: str, title: str, link: str, description: Optional[str]) -> GroupRecord:
+        platform = "telegram"
         payload = GroupCreate(
             slug=slug,
             title=title.strip(),
-            link=link.strip(),
+            platform=platform,
             description=description.strip() if description else None,
+            platform_data={"link": link.strip()},
         )
         return self._repository.add(payload)
 
@@ -32,7 +34,10 @@ class GroupService:
         record = self.get_group(slug)
         if not record:
             raise ValueError(f"Group '{slug}' not found.")
-        return self._link_to_peer(record.link)
+        link = record.platform_data.get("link")
+        if not link:
+            raise ValueError(f"Group '{slug}' does not have a link configured.")
+        return self._link_to_peer(str(link))
 
     @staticmethod
     def _link_to_peer(link: str) -> str:

@@ -41,18 +41,22 @@ class AccountService:
         credentials = AccountCredentials(api_id=api_id, api_hash=api_hash)
         service = self._platforms.get(platform)
         metadata = self._authorize(service, credentials, session_path, phone)
+        stored_phone = metadata.phone or phone
+        platform_data = {
+            "api_id": api_id,
+            "api_hash": api_hash,
+            "session_path": str(session_path),
+            "phone": stored_phone,
+            "external_id": metadata.external_id,
+            "username": metadata.username,
+            "full_name": metadata.full_name,
+        }
 
         payload = AccountCreate(
             name=name,
             platform=platform,
-            api_id=api_id,
-            api_hash=api_hash,
-            session_path=session_path,
-            phone=metadata.phone or phone,
-            external_id=metadata.external_id,
-            username=metadata.username,
-            full_name=metadata.full_name,
             description=description,
+            platform_data=platform_data,
         )
         return self._repository.add(payload)
 
@@ -77,10 +81,17 @@ class AccountService:
         account = self._repository.get_by_name(name)
         if not account:
             raise ValueError(f"Account '{name}' not found.")
-        credentials = AccountCredentials(api_id=account.api_id, api_hash=account.api_hash)
+        platform_data = account.platform_data
+        try:
+            credentials = AccountCredentials(
+                api_id=int(platform_data["api_id"]),
+                api_hash=str(platform_data["api_hash"]),
+            )
+            session_path = Path(platform_data["session_path"])
+        except KeyError as exc:
+            raise ValueError(f"Account '{name}' is missing required platform data: {exc}") from exc
         service = self._platforms.get(account.platform)
-        session_path = account.session_path
-        phone = account.phone
+        phone = platform_data.get("phone")
         await service.send_message(credentials, session_path, self._prompt, peer, message, photo, phone)
 
     def _authorize(

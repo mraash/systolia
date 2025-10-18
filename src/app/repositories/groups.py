@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -13,8 +14,9 @@ CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     slug TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
-    link TEXT NOT NULL UNIQUE,
+    platform TEXT NOT NULL,
     description TEXT,
+    platform_data TEXT NOT NULL,
     added_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
@@ -40,20 +42,21 @@ class GroupRepository:
             with self._connect() as conn:
                 cursor = conn.execute(
                     """
-                    INSERT INTO groups (slug, title, link, description)
-                    VALUES (:slug, :title, :link, :description)
+                    INSERT INTO groups (slug, title, platform, description, platform_data)
+                    VALUES (:slug, :title, :platform, :description, :platform_data)
                     """,
                     {
                         "slug": payload.slug,
                         "title": payload.title,
-                        "link": payload.link,
+                        "platform": payload.platform,
                         "description": payload.description,
+                        "platform_data": json.dumps(payload.platform_data, ensure_ascii=False),
                     },
                 )
                 group_id = cursor.lastrowid
                 row = conn.execute("SELECT * FROM groups WHERE id = ?", (group_id,)).fetchone()
         except sqlite3.IntegrityError as exc:
-            raise ValueError("Group with the same slug or link already exists.") from exc
+            raise ValueError("Group with the same slug already exists.") from exc
 
         return self._row_to_record(row)
 
@@ -80,7 +83,8 @@ class GroupRepository:
             id=int(row["id"]),
             slug=str(row["slug"]),
             title=str(row["title"]),
-            link=str(row["link"]),
+            platform=str(row["platform"]),
             description=row["description"],
+            platform_data=json.loads(row["platform_data"]) if row["platform_data"] else {},
             added_at=datetime.fromisoformat(row["added_at"]),
         )

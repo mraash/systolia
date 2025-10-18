@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 PlatformKey = str
 
@@ -24,14 +23,8 @@ class AccountCreate:
 
     name: str
     platform: PlatformKey
-    api_id: int
-    api_hash: str
-    session_path: Path
-    phone: Optional[str]
-    external_id: Optional[str]
-    username: Optional[str]
-    full_name: Optional[str]
     description: Optional[str]
+    platform_data: Dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -41,16 +34,15 @@ class AccountRecord:
     id: int
     name: str
     platform: PlatformKey
-    api_id: int
-    api_hash: str
-    session_path: Path
-    phone: Optional[str]
-    external_id: Optional[str]
-    username: Optional[str]
-    full_name: Optional[str]
     description: Optional[str]
+    platform_data: Dict[str, Any]
     added_at: datetime
 
     def display_label(self) -> str:
-        username = f"@{self.username}" if self.username else ""
-        return f"{self.name} {username}".strip()
+        username = self.platform_data.get("username")
+        if username:
+            candidate = f"@{username}"
+        else:
+            candidate = self.platform_data.get("full_name") or ""
+        candidate = candidate.strip() if isinstance(candidate, str) else ""
+        return f"{self.name} {candidate}".strip()
