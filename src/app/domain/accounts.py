@@ -39,17 +39,4 @@ class AccountRecord:
     added_at: datetime
 
     def display_label(self) -> str:
-        link = self.platform_data.get("link")
-        candidate = ""
-        if isinstance(link, str):
-            handle = link.strip()
-            if "t.me/" in handle:
-                handle = handle.split("t.me/", 1)[1]
-            handle = handle.rsplit("/", 1)[-1] if "/" in handle else handle
-            handle = handle.lstrip("@").strip()
-            if handle:
-                candidate = f"@{handle}"
-        if not candidate:
-            phone = self.platform_data.get("phone")
-            candidate = phone.strip() if isinstance(phone, str) else ""
-        return f"{self.slug} {candidate}".strip()
+        return self.slug

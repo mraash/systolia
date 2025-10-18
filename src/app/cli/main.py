@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 import asyncio
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import typer
 
 from app.cli.prompt import TyperPrompt
-from app.platforms import create_default_registry
+from app.platforms import PlatformRegistry, create_default_registry
+from app.platforms.base import AccountInputField
 from app.repositories.accounts import AccountRepository
 from app.repositories.groups import GroupRepository
 from app.services.accounts import AccountService
@@ -29,18 +30,26 @@ app.add_typer(message_app, name="message")
 app.add_typer(group_app, name="group")
 app.add_typer(campaign_app, name="campaign")
 
+_PLATFORM_REGISTRY: PlatformRegistry | None = None
+
+
+def _get_platform_registry() -> PlatformRegistry:
+    global _PLATFORM_REGISTRY
+    if _PLATFORM_REGISTRY is None:
+        _PLATFORM_REGISTRY = create_default_registry()
+    return _PLATFORM_REGISTRY
+
 SLUG_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 def _build_manager(prompt: TyperPrompt) -> AccountService:
-    registry = create_default_registry()
     repository = AccountRepository(DB_PATH)
-    return AccountService(repository, registry, prompt, SESSION_DIR)
+    return AccountService(repository, _get_platform_registry(), prompt, SESSION_DIR)
 
 
 def _build_group_service() -> GroupService:
     repository = GroupRepository(DB_PATH)
-    return GroupService(repository)
+    return GroupService(repository, _get_platform_registry())
 
 
 def _validate_slug(value: str, *, label: str) -> str:
@@ -84,30 +93,100 @@ def account_add(
     if platform_key not in supported:
         raise typer.BadParameter(f"Unsupported platform '{platform_key}'. Supported values: {', '.join(supported)}")
 
-    if api_id is None:
-        api_id = prompt.ask_int("API ID")
-    if api_hash is None:
-        api_hash = prompt.ask("API hash", allow_empty=False)
+    input_spec = manager.account_input_spec(platform_key)
+    provided_inputs: dict[str, Any] = {}
+    if api_id is not None:
+        provided_inputs["api_id"] = api_id
+    if api_hash is not None:
+        provided_inputs["api_hash"] = api_hash
+    if phone:
+        provided_inputs["phone"] = phone.strip()
+
+    def convert_value(field: AccountInputField, value: Any) -> Any:
+        if value is None:
+            return None
+        target = field.cast
+        if target is int:
+            if isinstance(value, int):
+                return value
+            text = str(value).strip()
+            if not text:
+                if field.optional:
+                    return None
+                raise ValueError("Value is required.")
+            return int(text)
+        if target is str:
+            if isinstance(value, str):
+                text = value.strip()
+            else:
+                text = str(value).strip()
+            if not text and field.optional:
+                return None
+            if not text and not field.optional:
+                raise ValueError("Value is required.")
+            return text
+        return value
+
+    def ask_for_field(field: AccountInputField) -> Any:
+        while True:
+            if field.cast is int and not field.optional:
+                return prompt.ask_int(field.prompt)
+            raw: Optional[str]
+            if field.secret:
+                raw = prompt.ask_hidden(field.prompt)
+            else:
+                raw = prompt.ask(field.prompt, allow_empty=field.optional)
+            if raw is None:
+                raw = ""
+            raw = raw.strip()
+            if not raw and field.optional:
+                return None
+            if not raw:
+                typer.echo("Value is required.")
+                continue
+            try:
+                return convert_value(field, raw)
+            except ValueError as exc:
+                typer.echo(str(exc))
+
+    platform_inputs: dict[str, Any] = {}
+    unused_inputs = set(provided_inputs.keys())
+    for field in input_spec:
+        value = provided_inputs.get(field.name)
+        if value is None:
+            value = ask_for_field(field)
+        else:
+            unused_inputs.discard(field.name)
+            try:
+                value = convert_value(field, value)
+            except ValueError as exc:
+                typer.echo(f"Invalid value for '{field.name}': {exc}")
+                value = ask_for_field(field)
+        platform_inputs[field.name] = value
+
+    if unused_inputs:
+        typer.echo(
+            f"Warning: unused options for platform '{platform_key}': "
+            f"{', '.join(sorted(unused_inputs))}"
+        )
 
     try:
         record = manager.add_account(
             slug=account_slug,
             platform=platform_key,
-            api_id=api_id,
-            api_hash=api_hash,
             session=session.strip() if session else None,
-            phone=phone.strip() if phone else None,
             description=description.strip() if description else None,
+            platform_inputs=platform_inputs,
         )
     except ValueError as exc:
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
 
-    platform_data = record.platform_data
+    presentation = manager.describe_account(record)
     typer.echo(f"Stored account '{record.slug}' for platform '{record.platform}'.")
-    typer.echo(f"  ID: {platform_data.get('external_id') or '-'}")
-    typer.echo(f"  Link: {platform_data.get('link') or '-'}")
-    session_path_value = platform_data.get("session_path") or "-"
+    typer.echo(f"  ID: {presentation.external_id or '-'}")
+    typer.echo(f"  Link: {presentation.link or '-'}")
+    session_path_value = presentation.session_path or "-"
     typer.echo(f"  Session file: {session_path_value}")
 
 
@@ -124,13 +203,13 @@ def account_list() -> None:
     headers = ("Slug", "Platform", "Link", "Phone", "Added", "Description")
     rows = []
     for record in records:
-        data = record.platform_data
+        presentation = manager.describe_account(record)
         rows.append(
             (
                 record.slug,
                 record.platform,
-                data.get("link") or "-",
-                data.get("phone") or "-",
+                presentation.link or "-",
+                presentation.phone or "-",
                 record.added_at.strftime("%Y-%m-%d %H:%M"),
                 record.description or "-",
             )
@@ -178,11 +257,11 @@ def account_remove(
         raise typer.Exit(code=1)
 
     if delete_session:
-        session_path_value = record.platform_data.get("session_path")
-        if not session_path_value:
+        runtime = manager.account_runtime(record)
+        session_path = runtime.session_path
+        if not session_path:
             typer.echo("Session file path is not set, nothing to delete.")
         else:
-            session_path = Path(session_path_value)
             try:
                 session_path.unlink()
                 typer.echo(f"Deleted session file {session_path}.")
@@ -288,7 +367,8 @@ def group_add(
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
 
-    link_value = record.platform_data.get("link") or "-"
+    presentation = service.describe_group(record)
+    link_value = presentation.link or "-"
     typer.echo(f"Stored group '{record.slug}' with link {link_value}.")
 
 
@@ -303,7 +383,8 @@ def group_list() -> None:
     headers = ("Slug", "Platform", "Link", "Added", "Description")
     rows = []
     for record in records:
-        platform_link = record.platform_data.get("link") or "-"
+        presentation = service.describe_group(record)
+        platform_link = presentation.link or "-"
         rows.append(
             (
                 record.slug,

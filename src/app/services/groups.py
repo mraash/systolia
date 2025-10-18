@@ -3,18 +3,20 @@ from __future__ import annotations
 from typing import List, Optional
 
 from app.domain.groups import GroupCreate, GroupRecord
+from app.platforms import PlatformRegistry
+from app.platforms.base import GroupPresentation
 from app.repositories.groups import GroupRepository
 
 
 class GroupService:
-    def __init__(self, repository: GroupRepository) -> None:
+    def __init__(self, repository: GroupRepository, platforms: PlatformRegistry) -> None:
         self._repository = repository
+        self._platforms = platforms
 
     def add_group(self, *, slug: str, title: Optional[str], link: str, description: Optional[str]) -> GroupRecord:
         platform = "telegram"
-        platform_data = {"link": link.strip()}
-        if title:
-            platform_data["title"] = title.strip()
+        service = self._platforms.get(platform)
+        platform_data = service.build_group_payload(link=link.strip(), title=title.strip() if title else None)
         payload = GroupCreate(
             slug=slug,
             platform=platform,
@@ -36,25 +38,9 @@ class GroupService:
         record = self.get_group(slug)
         if not record:
             raise ValueError(f"Group '{slug}' not found.")
-        link = record.platform_data.get("link")
-        if not link:
-            raise ValueError(f"Group '{slug}' does not have a link configured.")
-        return self._link_to_peer(str(link))
+        service = self._platforms.get(record.platform)
+        return service.resolve_group_peer(record.platform_data)
 
-    @staticmethod
-    def _link_to_peer(link: str) -> str:
-        candidate = (link or "").strip()
-        if not candidate:
-            raise ValueError("Group link cannot be empty.")
-        candidate = candidate.split("?")[0]
-        for prefix in ("https://", "http://"):
-            if candidate.lower().startswith(prefix):
-                candidate = candidate[len(prefix):]
-                break
-        candidate = candidate.lstrip("@")
-        if candidate.lower().startswith("t.me/"):
-            candidate = candidate[5:]
-        candidate = candidate.strip().strip("/")
-        if not candidate:
-            raise ValueError("Group link must point to a public handle (e.g., https://t.me/example).")
-        return f"@{candidate}"
+    def describe_group(self, record: GroupRecord) -> GroupPresentation:
+        service = self._platforms.get(record.platform)
+        return service.group_presentation(record.platform_data)
