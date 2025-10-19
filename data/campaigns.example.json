@@ -1,0 +1,30 @@
+﻿{
+  "campaigns": [
+    {
+      "slug": "my_campaign",
+      "title": "Demo Campaign",
+      "is_infinite": true,
+      "pause_seconds": 60,
+      "events": [
+        {
+          "group": "group_1_slug",
+          "account": "account_1_slug",
+          "message": {
+            "text": "Hi{ fri| друзьям| коллегам}! Сегодня {выходит|готов|анонсируем} новый пост.",
+            "photo_path": "media/demo.jpg"
+          },
+          "delay_seconds": 0
+        },
+        {
+          "group": "group_2_slug",
+          "account": "account_1_slug",
+          "message": {
+            "text": "Привет{ всем| друзьям| коллегам}! Сегодня {выходит|готов|анонсируем} новый пост.",
+            "photo_path": "media/demo.jpg"
+          },
+          "delay_seconds": 5
+        }
+      ]
+    }
+  ]
+}
