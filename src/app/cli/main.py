@@ -83,17 +83,10 @@ def _select_platform_slug(
 ) -> str:
     if not records:
         raise ValueError("No platforms available.")
-    if len(records) == 1:
-        record = records[0]
-        typer.echo(f"Using platform '{record.slug}' ({record.name}).")
-        return record.slug
-
     readable = ", ".join(f"{record.slug} ({record.name})" for record in records)
-    default_slug = records[0].slug
     while True:
         candidate = prompt.ask(
             f"{question} ({readable})",
-            default=default_slug,
             allow_empty=False,
         ).strip().lower()
         for record in records:
