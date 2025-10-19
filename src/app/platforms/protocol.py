@@ -52,6 +52,10 @@ class PlatformInterface(ABC):
 
     key: str
 
+    def supports_groups(self) -> bool:
+        """Return True if the platform supports group operations."""
+        return False
+
     def account_input_spec(self) -> Sequence[AccountInputField]:
         """Return interactive input specification for new accounts."""
         return []
@@ -94,6 +98,14 @@ class PlatformInterface(ABC):
 
     def resolve_group_peer(self, payload: Mapping[str, Any]) -> str:
         """Resolve a stored group payload to a peer identifier."""
+        raise NotImplementedError(f"Groups are not supported for platform '{self.key}'.")
+
+    def group_input_spec(self) -> Sequence[AccountInputField]:
+        """Return interactive input specification for new groups."""
+        raise NotImplementedError(f"Groups are not supported for platform '{self.key}'.")
+
+    def build_group_payload_from_inputs(self, inputs: Mapping[str, Any]) -> Dict[str, Any]:
+        """Serialize group data collected from interactive inputs."""
         raise NotImplementedError(f"Groups are not supported for platform '{self.key}'.")
 
     @abstractmethod

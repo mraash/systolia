@@ -10,10 +10,13 @@ class TyperPrompt(PromptSession):
 
     def ask(self, message: str, *, default: str | None = None, allow_empty: bool = True) -> str:
         while True:
+            prompt_kwargs: dict[str, object] = {}
             if default is not None:
-                value = typer.prompt(message, default=default)
-            else:
-                value = typer.prompt(message)
+                prompt_kwargs["default"] = default
+            elif allow_empty:
+                prompt_kwargs["default"] = ""
+                prompt_kwargs["show_default"] = False
+            value = typer.prompt(message, **prompt_kwargs)
             value = value.strip()
             if value or allow_empty:
                 return value

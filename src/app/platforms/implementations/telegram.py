@@ -24,6 +24,9 @@ class TelegramPlatformService(PlatformInterface):
 
     key = "telegram"
 
+    def supports_groups(self) -> bool:
+        return True
+
     def account_input_spec(self) -> Sequence[AccountInputField]:
         return [
             AccountInputField(name="api_id", prompt="API ID", cast=int),
@@ -169,6 +172,29 @@ class TelegramPlatformService(PlatformInterface):
         if not isinstance(link, str) or not link.strip():
             raise ValueError("Group link cannot be empty.")
         return self._link_to_peer(link)
+
+    def group_input_spec(self) -> Sequence[AccountInputField]:
+        return [AccountInputField(name="link", prompt="Group link (https://t.me/...)")]
+
+    def build_group_payload_from_inputs(self, inputs: Mapping[str, Any]) -> Dict[str, Any]:
+        try:
+            link_raw = inputs["link"]
+        except KeyError as exc:
+            raise ValueError("Telegram group requires the 'link' field.") from exc
+        link = str(link_raw).strip()
+        if not link:
+            raise ValueError("Telegram group link must be a non-empty string.")
+        if not link.startswith("http"):
+            raise ValueError("Telegram group link must be a valid URL, e.g., https://t.me/example.")
+
+        title_raw = inputs.get("title")
+        title = None
+        if isinstance(title_raw, str):
+            title = title_raw.strip() or None
+        elif title_raw is not None:
+            title = str(title_raw).strip() or None
+
+        return self.build_group_payload(link=link, title=title)
 
     @staticmethod
     def _link_to_peer(link: str) -> str:

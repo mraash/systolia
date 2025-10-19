@@ -3,11 +3,12 @@ from __future__ import annotations
 import re
 import asyncio
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import typer
 
 from app.cli.prompt import TyperPrompt
+from app.domain.platforms import PlatformRecord
 from app.platforms import AccountInputField, PlatformRegistry, create_default_registry
 from app.repositories.accounts import AccountRepository
 from app.repositories.groups import GroupRepository
@@ -42,6 +43,65 @@ def _get_platform_registry() -> PlatformRegistry:
 SLUG_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
+def _collect_inputs(prompt: TyperPrompt, fields: Sequence[AccountInputField]) -> dict[str, Any]:
+    def convert_value(field: AccountInputField, raw: Optional[str]) -> Any:
+        text = (raw or "").strip()
+        if not text:
+            if field.optional:
+                return None
+            raise ValueError("Value is required.")
+        if field.cast is int:
+            try:
+                return int(text)
+            except ValueError as exc:
+                raise ValueError("Please provide a valid integer.") from exc
+        if field.cast is str:
+            return text
+        return text
+
+    result: dict[str, Any] = {}
+    for field in fields:
+        while True:
+            raw_value = (
+                prompt.ask_hidden(field.prompt)
+                if field.secret
+                else prompt.ask(field.prompt, allow_empty=field.optional)
+            )
+            try:
+                result[field.name] = convert_value(field, raw_value)
+                break
+            except ValueError as exc:
+                typer.echo(str(exc))
+    return result
+
+
+def _select_platform_slug(
+    prompt: TyperPrompt,
+    records: Sequence[PlatformRecord],
+    *,
+    question: str = "Platform slug",
+) -> str:
+    if not records:
+        raise ValueError("No platforms available.")
+    if len(records) == 1:
+        record = records[0]
+        typer.echo(f"Using platform '{record.slug}' ({record.name}).")
+        return record.slug
+
+    readable = ", ".join(f"{record.slug} ({record.name})" for record in records)
+    default_slug = records[0].slug
+    while True:
+        candidate = prompt.ask(
+            f"{question} ({readable})",
+            default=default_slug,
+            allow_empty=False,
+        ).strip().lower()
+        for record in records:
+            if record.slug == candidate:
+                return candidate
+        typer.echo(f"Unsupported platform '{candidate}'. Supported values: {readable or '<none>'}.")
+
+
 def _build_manager(prompt: TyperPrompt) -> AccountService:
     platform_store = PlatformRepository(DB_PATH)
     repository = AccountRepository(DB_PATH)
@@ -63,123 +123,36 @@ def _validate_slug(value: str, *, label: str) -> str:
 
 
 @account_app.command("add")
-def account_add(
-    slug: Optional[str] = typer.Option(
-        None,
-        "--slug",
-        "-s",
-        "--name",
-        "-n",
-        help="Unique slug for the account.",
-    ),
-    platform: str = typer.Option("tg", "--platform", "-p", help="Platform slug (default: tg)."),
-    api_id: Optional[int] = typer.Option(None, "--api-id", help="Platform API id."),
-    api_hash: Optional[str] = typer.Option(None, "--api-hash", help="Platform API hash."),
-    session: Optional[str] = typer.Option(
-        None,
-        "--session",
-        help="Custom path for session file (default: sessions/<platform>/<slug>.session).",
-    ),
-    phone: Optional[str] = typer.Option(None, "--phone", help="Phone number with country code (+7...)."),
-    description: Optional[str] = typer.Option(None, "--description", "-d", help="Optional note about the account."),
-) -> None:
+def account_add() -> None:
     prompt = TyperPrompt()
     manager = _build_manager(prompt)
 
-    if not slug:
-        slug = prompt.ask("Account slug", allow_empty=False)
-    account_slug = _validate_slug(slug.strip(), label="Account slug")
+    account_slug = _validate_slug(prompt.ask("Account slug", allow_empty=False).strip(), label="Account slug")
 
-    platform_slug = platform.strip().lower()
     supported_records = manager.supported_platform_records()
-    supported_slugs = [record.slug for record in supported_records]
-    if platform_slug not in supported_slugs:
-        readable = ", ".join(f"{record.slug} ({record.name})" for record in supported_records) or "<none>"
-        raise typer.BadParameter(f"Unsupported platform '{platform_slug}'. Supported values: {readable}")
+    if not supported_records:
+        typer.echo("No messaging platforms configured. Please seed the database first.")
+        raise typer.Exit(code=1)
 
+    platform_slug = _select_platform_slug(prompt, supported_records)
     input_spec = manager.account_input_spec(platform_slug)
-    provided_inputs: dict[str, Any] = {}
-    if api_id is not None:
-        provided_inputs["api_id"] = api_id
-    if api_hash is not None:
-        provided_inputs["api_hash"] = api_hash
-    if phone:
-        provided_inputs["phone"] = phone.strip()
+    platform_inputs = _collect_inputs(prompt, input_spec)
 
-    def convert_value(field: AccountInputField, value: Any) -> Any:
-        if value is None:
-            return None
-        target = field.cast
-        if target is int:
-            if isinstance(value, int):
-                return value
-            text = str(value).strip()
-            if not text:
-                if field.optional:
-                    return None
-                raise ValueError("Value is required.")
-            return int(text)
-        if target is str:
-            if isinstance(value, str):
-                text = value.strip()
-            else:
-                text = str(value).strip()
-            if not text and field.optional:
-                return None
-            if not text and not field.optional:
-                raise ValueError("Value is required.")
-            return text
-        return value
-
-    def ask_for_field(field: AccountInputField) -> Any:
-        while True:
-            if field.cast is int and not field.optional:
-                return prompt.ask_int(field.prompt)
-            raw: Optional[str]
-            if field.secret:
-                raw = prompt.ask_hidden(field.prompt)
-            else:
-                raw = prompt.ask(field.prompt, allow_empty=field.optional)
-            if raw is None:
-                raw = ""
-            raw = raw.strip()
-            if not raw and field.optional:
-                return None
-            if not raw:
-                typer.echo("Value is required.")
-                continue
-            try:
-                return convert_value(field, raw)
-            except ValueError as exc:
-                typer.echo(str(exc))
-
-    platform_inputs: dict[str, Any] = {}
-    unused_inputs = set(provided_inputs.keys())
-    for field in input_spec:
-        value = provided_inputs.get(field.name)
-        if value is None:
-            value = ask_for_field(field)
-        else:
-            unused_inputs.discard(field.name)
-            try:
-                value = convert_value(field, value)
-            except ValueError as exc:
-                typer.echo(f"Invalid value for '{field.name}': {exc}")
-                value = ask_for_field(field)
-        platform_inputs[field.name] = value
-
-    if unused_inputs:
-        typer.echo(
-            f"Warning: unused options for platform '{platform_slug}': "
-            f"{', '.join(sorted(unused_inputs))}"
-        )
+    session_input = prompt.ask(
+        "Custom session path (leave empty to use the default)",
+        allow_empty=True,
+    ).strip()
+    description_input = prompt.ask(
+        "Description (optional)",
+        allow_empty=True,
+    ).strip()
 
     try:
         record = manager.add_account(
             slug=account_slug,
             platform_slug=platform_slug,
-            session=session.strip() if session else None,
-            description=description.strip() if description else None,
+            session=session_input or None,
+            description=description_input or None,
             platform_inputs=platform_inputs,
         )
     except ValueError as exc:
@@ -342,31 +315,33 @@ def message_send(
 
 
 @group_app.command("add")
-def group_add(
-    slug: Optional[str] = typer.Option(None, "--slug", "-s", help="Unique slug for the group."),
-    title: Optional[str] = typer.Option(None, "--title", "-t", help="Display title for the group."),
-    link: Optional[str] = typer.Option(None, "--link", "-l", help="Public link (https://t.me/...)."),
-    description: Optional[str] = typer.Option(None, "--description", "-d", help="Optional notes about the group."),
-) -> None:
+def group_add() -> None:
     prompt = TyperPrompt()
     service = _build_group_service()
 
-    if not slug:
-        slug = prompt.ask("Group slug", allow_empty=False)
-    clean_slug = _validate_slug(slug.strip(), label="Group slug")
+    clean_slug = _validate_slug(prompt.ask("Group slug", allow_empty=False).strip(), label="Group slug")
 
-    group_title = title.strip() if title else None
-    group_link = link.strip() if link else prompt.ask("Group link (https://t.me/...)",
-                                                      allow_empty=False).strip()
-    if not group_link.startswith("http"):
-        raise typer.BadParameter("Group link must be a valid URL, e.g., https://t.me/example")
+    supported_records = service.supported_platform_records()
+    if not supported_records:
+        typer.echo("No platforms with group support are configured. Please seed the database first.")
+        raise typer.Exit(code=1)
+
+    platform_slug = _select_platform_slug(prompt, supported_records)
+    try:
+        input_spec = service.group_input_spec(platform_slug)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+
+    platform_inputs = _collect_inputs(prompt, input_spec)
+    description_raw = prompt.ask("Description (optional, leave empty to skip)", allow_empty=True).strip()
 
     try:
         record = service.add_group(
             slug=clean_slug,
-            title=group_title,
-            link=group_link,
-            description=description.strip() if description else None,
+            platform_slug=platform_slug,
+            description=description_raw or None,
+            platform_inputs=platform_inputs,
         )
     except ValueError as exc:
         typer.echo(str(exc))
