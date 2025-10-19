@@ -65,7 +65,7 @@ def _collect_inputs(prompt: TyperPrompt, fields: Sequence[AccountInputField]) ->
     for field in fields:
         while True:
             raw_value = (
-                prompt.ask_hidden(field.prompt)
+                prompt.ask_hidden(field.prompt, allow_empty=field.optional)
                 if field.secret
                 else prompt.ask(field.prompt, allow_empty=field.optional)
             )
@@ -164,13 +164,17 @@ def account_add() -> None:
         raise typer.Exit(code=1)
 
     platform_slug = _select_platform_slug(prompt, supported_records)
+    platform_record = next(record for record in supported_records if record.slug == platform_slug)
+    platform_service = _get_platform_registry().get(platform_record.key)
     input_spec = manager.account_input_spec(platform_slug)
     platform_inputs = _collect_inputs(prompt, input_spec)
 
-    session_input = prompt.ask(
-        "Custom session path (leave empty to use the default)",
-        allow_empty=True,
-    ).strip()
+    session_input: str = ""
+    if platform_service.uses_session_file():
+        session_input = prompt.ask(
+            "Custom session path (leave empty to use the default)",
+            allow_empty=True,
+        ).strip()
     description_input = prompt.ask(
         "Description (optional)",
         allow_empty=True,
@@ -475,3 +479,4 @@ def run() -> None:
 
 if __name__ == "__main__":
     run()
+

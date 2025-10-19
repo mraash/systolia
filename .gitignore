@@ -37,4 +37,5 @@ Thumbs.db
 .vscode/
 
 # Local helpers
-saam.bat
+app.bat
+app_pip.bat

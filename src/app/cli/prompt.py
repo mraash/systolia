@@ -22,11 +22,11 @@ class TyperPrompt(PromptSession):
                 return value
             typer.echo("Value is required.")
 
-    def ask_hidden(self, message: str) -> str:
+    def ask_hidden(self, message: str, *, allow_empty: bool = False) -> str:
         while True:
             value = typer.prompt(message, hide_input=True)
             value = value.strip()
-            if value:
+            if value or allow_empty:
                 return value
             typer.echo("Value is required.")
 

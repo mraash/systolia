@@ -17,7 +17,7 @@ The codebase under `src/app/` follows a layered structure so that transport-spec
 ### Platform Abstraction
 
 - `PlatformInterface` defines the end-to-end contract for account and group management as well as message delivery. Key methods cover interactive input specs, runtime construction, authorisation, payload serialisation, presentation helpers, and `send_message`.
-- Concrete adapters live in `platforms/implementations/`. Each class advertises its `key` and may override `supports_groups`, `group_input_spec`, and `build_group_payload_from_inputs` if the provider supports group metadata.
+- Concrete adapters live in `platforms/implementations/`. Each class advertises its `key` and may override `supports_groups`, `group_input_spec`, and `build_group_payload_from_inputs` if the provider supports group metadata. Out of the box the registry wires Telegram (Telethon) and VKontakte (OAuth + REST API).
 - `PlatformRegistry` instantiates and keeps platform services keyed by their identifiers. Anything that needs provider-specific behaviour receives the registry (e.g., `AccountService`, `GroupService`).
 
 ### Accounts (`account add`)

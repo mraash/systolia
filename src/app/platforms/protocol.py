@@ -56,6 +56,10 @@ class PlatformInterface(ABC):
         """Return True if the platform supports group operations."""
         return False
 
+    def uses_session_file(self) -> bool:
+        """Return True if the platform requires a session file on disk."""
+        return True
+
     def account_input_spec(self) -> Sequence[AccountInputField]:
         """Return interactive input specification for new accounts."""
         return []

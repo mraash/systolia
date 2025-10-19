@@ -4,6 +4,7 @@ from typing import Dict, Iterable
 
 from app.platforms.protocol import PlatformInterface
 from app.platforms.implementations.telegram import TelegramPlatformService
+from app.platforms.implementations.vkontakte import VKontaktePlatformService
 
 
 class PlatformRegistry:
@@ -29,4 +30,5 @@ class PlatformRegistry:
 def create_default_registry() -> PlatformRegistry:
     registry = PlatformRegistry()
     registry.register(TelegramPlatformService())
+    registry.register(VKontaktePlatformService())
     return registry
