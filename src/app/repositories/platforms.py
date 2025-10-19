@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from app.domain.platforms import PlatformRecord
 
@@ -15,8 +15,22 @@ CREATE TABLE IF NOT EXISTS platforms (
 );
 """
 
+DEFAULT_PLATFORMS: Iterable[tuple[str, str, str]] = (
+    ("telegram", "tg", "Telegram"),
+    ("vkontakte", "vk", "VKontakte"),
+)
+
+
 def ensure_platform_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    for key, slug, name in DEFAULT_PLATFORMS:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO platforms (key, slug, name)
+            VALUES (:key, :slug, :name)
+            """,
+            {"key": key, "slug": slug, "name": name},
+        )
 
 
 class PlatformRepository:

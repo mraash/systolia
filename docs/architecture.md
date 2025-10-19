@@ -1,60 +1,61 @@
 ## Architecture Overview
 
-The project is organised as a layered monorepo under `src/app/` so that domain logic stays independent from delivery mechanisms (CLI today, web or background workers later).
+The codebase under `src/app/` follows a layered structure so that transport-specific concerns (CLI today, other interfaces tomorrow) sit on top of reusable domain and service logic.
 
-### Layer map
+### Layer Map
 
-| Layer        | Location        | Responsibility                                                     | Depends on                          |
-| ------------ | --------------- | ------------------------------------------------------------------ | ----------------------------------- |
-| Domain       | `domain/`       | Dataclasses / value objects (`AccountRecord`, etc.).               | none                                |
-| Repositories | `repositories/` | Persistence adapters (SQLite for accounts).                        | Domain                              |
-| Platforms    | `platforms/`    | Integrations with external services (Telegram via Telethon).       | Domain, Services (prompt interface) |
-| Services     | `services/`     | Application use-cases (`AccountService`) orchestrating components. | Domain, Repositories, Platforms     |
-| CLI          | `cli/`          | User-facing interface (Typer commands, prompt implementation).     | Services, Platforms                 |
+| Layer        | Location        | Responsibility                                                                 | Depends on                          |
+| ------------ | --------------- | ----------------------------------------------------------------------------- | ----------------------------------- |
+| Domain       | `domain/`       | Immutable value objects (`AccountRecord`, `CampaignDefinition`, etc.).        | none                                |
+| Repositories | `repositories/` | Persistence adapters (SQLite-backed stores for accounts, groups, platforms).  | Domain                              |
+| Platforms    | `platforms/`    | Integrations with external messaging providers, exposed via a common contract.| Domain, Services (prompt interface) |
+| Services     | `services/`     | Application use-cases orchestrating repositories and platforms.               | Domain, Repositories, Platforms     |
+| CLI          | `cli/`          | Typer-based user interface, prompt helpers, command wiring.                   | Services, Platforms                 |
 
-`settings.py` exposes shared constants (database and session paths). `main.py` is a thin entry point that prepends `src/` to `sys.path` and hands off to the CLI.
+`settings.py` centralises shared paths (database, sessions). `main.py` prepends `src/` to `sys.path` and jumps into the CLI entrypoint.
 
-### Execution flow (`account add`)
+### Platform Abstraction
 
-1. CLI запрашивает у платформы схему входных полей, собирает slug и требуемые параметры (API ID, токены и т.д.), пользуясь `TyperPrompt`.
-2. `AccountService.add_account` резолвит путь до сессии, просит платформу построить runtime и инициирует авторизацию через адаптер.
-3. `TelegramPlatformService.authorize` выполняет логин в Telethon, используя `PromptSession` для кодов/пароля, и возвращает профиль.
-4. Платформенный адаптер собирает `platform_data` и возвращает сериализуемый payload, который кладётся в репозиторий вместе с общими полями.
-5. CLI prints a summary; the Telethon session file lands in `sessions/<platform>/<slug>.session`.
+- `PlatformInterface` defines the end-to-end contract for account and group management as well as message delivery. Key methods cover interactive input specs, runtime construction, authorisation, payload serialisation, presentation helpers, and `send_message`.
+- Concrete adapters live in `platforms/implementations/`. Each class advertises its `key` and may override `supports_groups`, `group_input_spec`, and `build_group_payload_from_inputs` if the provider supports group metadata.
+- `PlatformRegistry` instantiates and keeps platform services keyed by their identifiers. Anything that needs provider-specific behaviour receives the registry (e.g., `AccountService`, `GroupService`).
 
-### Execution flow (`message send`)
+### Accounts (`account add`)
 
-1. CLI command collects the account slug, target peer, and message text (inline, from file, or via prompt).
-2. `AccountService.send_text_message` загружает запись, просит платформу восстановить runtime (credentials, session path, phone) и передаёт его адаптеру.
-3. `TelegramPlatformService.send_text` reuses the shared Telethon client context, ensures the session is authorised, and sends the message to the peer.
+1. The CLI prompts for an account slug, platform slug, and platform-specific fields as defined by the selected implementation.
+2. `AccountService.add_account` resolves the platform record from the repository, derives a session path, calls `platform.create_runtime`, and invokes `authorize` to obtain metadata.
+3. The platform adapter serialises the runtime into `platform_data`; the repository persists a new `AccountRecord`.
+4. CLI prints a summary (external id, link, session file path).
 
-### Execution flow (`group add`)
+### Messaging (`message send`)
 
-1. CLI command gathers a slug and link, optionally accepting display metadata and description.
-2. Платформа упаковывает данные группы (ссылку, заголовок) и возвращает payload, который `GroupService` сохраняет в хранилище.
-3. Listing/removal commands reuse the service to query/delete entries, outputting a tabular view in the CLI.
+1. CLI gathers the account slug, target peer or group slug, the message text (inline or from a file), and optional photo path.
+2. `AccountService.send_text_message_async` fetches the stored account, reconstructs a runtime via `platform.account_runtime`, then delegates to `platform.send_message`, reusing the shared `PromptSession` for interactive challenges (codes, passwords).
 
-### Execution flow (`campaign run`)
+### Groups (`group add`)
 
-1. CLI command reads JSON config (по умолчанию `data/campaigns.json`) и выбирает нужную кампанию (плоский список событий).
-2. `CampaignRunner` проходит события последовательно: ждет `delay_seconds`, резолвит получателя (явный `peer` либо slug группы через `GroupService`) и вызывает `AccountService.send_text_message_async`.
-3. Если `is_infinite = true`, после завершения всех событий раннер делает паузу `pause_seconds` и повторяет цикл; иначе кампания завершается.
+1. CLI prompts for a group slug, platform slug, platform-specific fields (e.g., public link), and an optional description.
+2. `GroupService.add_group` verifies the platform supports groups, lets the adapter build a serialisable payload, and persists it through `GroupRepository`.
+3. Listing and removal commands call back into the service; presentations rely on the platform adapter to format provider-facing URLs.
 
-Каждое событие содержит блок `message` с текстом и опциональным `photo_path`. Текст поддерживает спинтакс-выражения вида `Привет{ всем| друзьям}`; при выполнении выбирается случайный вариант.
+### Campaigns (`campaign run`)
 
-К каждому событию привязан блок `message` (текст + опциональный `photo_path`). Текст поддерживает простые вариации в формате спинтакса, например `Привет{ всем| друзьям}`., после завершения всех событий раннер делает паузу `pause_seconds` и повторяет цикл; иначе кампания завершается.
+1. CLI reads campaign definitions from JSON (default `data/campaigns.json`) via `CampaignLoader`, validating slugs, delay values, and message payloads (including optional photo paths).
+2. `CampaignRunner` iterates events, resolves peers directly or through `GroupService`, renders spintax text via `render_spintax`, and triggers `AccountService.send_text_message_async`. Infinite campaigns respect the configured pause before each new iteration.
+3. Logging delegates to injected callbacks so different front-ends can control formatting.
 
 ### Storage
 
-- SQLite database lives at `data/app.db`; schema creation runs automatically when the repositories initialise.
-- Session files are placed inside `sessions/` (ignored by version control).
+- SQLite database at `data/app.db`; schema creation for each repository runs automatically on initialisation.
+- Session files stored under `sessions/<platform>/<slug>.session` (ignored by Git).
+- Campaign assets (photos) reside alongside `assets/` as referenced in JSON configs.
 
-### Extension points
+### Extension Points
 
-- **Platforms**: implement `PlatformInterface`, register a concrete service (e.g., `TelegramPlatformService`) in `platforms/registry.py`, and the CLI instantly supports the new provider.
-- **Data domains**: add domain models + repository tables for statistics, campaigns state, etc.; reuse services to orchestrate them.
-- **Interfaces**: build additional entry points (REST API, scheduler) that reuse `AccountService` and supply their own `PromptSession` implementation (maybe non-interactive).
+- **New platforms**: implement `PlatformInterface`, expose it in the registry, and add the platform record to the database. CLI flows automatically pick up the new platform through the registry-driven prompts.
+- **Additional transports**: reuse services and prompt abstraction; swap in another `PromptSession` (e.g., non-interactive for automation).
+- **New domains**: add domain dataclasses and repositories, then orchestrate them inside dedicated services.
 
 ### Rationale
 
-The structure isolates third-party concerns (Telethon) behind a platform abstraction, keeps persistence and sessions in predictable places, and allows scaling to multiple interfaces without rewriting domain code.
+The architecture isolates third-party SDKs behind a stable interface, keeps persistence logic out of business code, and enables interactive and automated interfaces to coexist. Repositories, services, and platform adapters remain reusable across different delivery mechanisms, minimising duplication when additional channels or user experiences are introduced.

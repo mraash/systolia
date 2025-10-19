@@ -21,14 +21,16 @@ from app.settings import DB_PATH, SESSION_DIR
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 
-app = typer.Typer(help="Telegram outreach toolkit", context_settings=CONTEXT_SETTINGS)
+app = typer.Typer(help="Messaging outreach toolkit", context_settings=CONTEXT_SETTINGS)
 account_app = typer.Typer(help="Manage messaging accounts", context_settings=CONTEXT_SETTINGS)
 message_app = typer.Typer(help="Send messages to peers", context_settings=CONTEXT_SETTINGS)
 group_app = typer.Typer(help="Manage registry of public groups", context_settings=CONTEXT_SETTINGS)
+platform_app = typer.Typer(help="Inspect configured messaging platforms", context_settings=CONTEXT_SETTINGS)
 campaign_app = typer.Typer(help="Run and inspect campaigns", context_settings=CONTEXT_SETTINGS)
 app.add_typer(account_app, name="account")
 app.add_typer(message_app, name="message")
 app.add_typer(group_app, name="group")
+app.add_typer(platform_app, name="platform")
 app.add_typer(campaign_app, name="campaign")
 
 _PLATFORM_REGISTRY: PlatformRegistry | None = None
@@ -113,6 +115,40 @@ def _validate_slug(value: str, *, label: str) -> str:
             f"{label} must start with a letter and contain only letters, digits, '-' or '_' characters."
         )
     return value
+
+
+@platform_app.command("list")
+def platform_list() -> None:
+    repository = PlatformRepository(DB_PATH)
+    records = repository.list()
+    if not records:
+        typer.echo("No platforms stored yet.")
+        raise typer.Exit(code=0)
+
+    headers = ("Key", "Slug", "Name")
+    widths = [len(header) for header in headers]
+    rows: list[tuple[str, str, str]] = []
+    for record in records:
+        row = (record.key, record.slug, record.name)
+        rows.append(row)
+        for idx, cell in enumerate(row):
+            widths[idx] = max(widths[idx], len(cell))
+
+    def border() -> str:
+        segments = ["-" * (width + 2) for width in widths]
+        return f"+{'+'.join(segments)}+"
+
+    def render(values: tuple[str, str, str]) -> str:
+        cells = [f"{value:<{widths[idx]}}" for idx, value in enumerate(values)]
+        return f"| {' | '.join(cells)} |"
+
+    boundary = border()
+    typer.echo(boundary)
+    typer.echo(render(headers))
+    typer.echo(boundary)
+    for row in rows:
+        typer.echo(render(row))
+    typer.echo(boundary)
 
 
 @account_app.command("add")
